@@ -266,10 +266,10 @@ declare -A STRATEGY_LRS=(
 	["zero_shot"]="0.0"          # training-free baseline
 	["probe"]="5.0e-03"          # calibrated (I2T mAP@10 = 0.4413, interior)
 	["full"]="2.0e-05"           # calibrated (composite = 0.2865, interior)
-	["lora"]="5.0e-04"           # calibrated (composite = 0.2651, interior)
-	["lora_plus"]="1.0e-04"      # calibrated (composite = 0.2709, interior, lambda=4)
-	["rslora"]="5.0e-04"         # calibrated (composite = 0.2648, interior)
-	["dora"]="1.0e-04"           # calibrated (composite = 0.2630, interior)
+	["lora"]="5.0e-04"           # TODO: update after r=64, alpha=16 LR grid search (--array=18-53)
+	["lora_plus"]="1.0e-04"      # TODO: update after r=64, alpha=16 LR grid search (--array=18-53)
+	["rslora"]="5.0e-04"         # TODO: update after r=64, alpha=16 LR grid search (--array=18-53)
+	["dora"]="1.0e-04"           # TODO: update after r=64, alpha=16 LR grid search (--array=18-53)
 	["vera"]="1.0e-02"           # calibrated (composite = 0.2119, interior)
 	["ia3"]="1.0e-02"            # calibrated (composite = 0.1526, interior)
 	["tip_adapter_f"]="5.0e-02"  # calibrated (composite = 0.2111, flat plateau 5e-3..5e-2)
@@ -281,22 +281,17 @@ declare -A STRATEGY_LRS=(
 WEIGHT_DECAY=(1.0e-02 1.0e-02 1.0e-02 1.0e-02 1.0e-02)
 EPOCHS=(100 100 150 150 150)
 
-# ── LoRA family hyperparameters ──────────────────────────────────────────
+# ── LoRA family hyperparameters (aligned with roihu_lr_grid_search.sh & roihu_finetuner.sh)
 # Used by: lora, lora_plus, rslora, dora, vera
-#   LORA_RANK    : intrinsic rank of the low-rank decomposition
-#   LORA_ALPHA   : scaling factor (typically 2× rank)
+#   LORA_RANK    : intrinsic rank of the low-rank decomposition (64 across all datasets)
+#   LORA_ALPHA   : fixed constant scaling factor (16.0 per Hu et al. 2022, Kalajdzievski 2023,
+#                  Hayou et al. 2024, Liu et al. 2024):
+#                    - LoRA / LoRA+ / DoRA: scale = alpha / r       = 16 / 64 = 0.25
+#                    - rsLoRA             : scale = alpha / sqrt(r) = 16 /  8 = 2.0 (8x separation)
 #   LORA_DROPOUT : dropout applied inside LoRA layers
 #   LORA_PLUS_LAMBDA : ratio of learning rates (B matrix / A matrix) for LoRA+
-LORA_RANKS=(16 64 64 64 64)
-# LORA_ALPHAS=(32.0 128.0 128.0 128.0 128.0)
-# LORA_ALPHA is derived as 2× LORA_RANK per dataset (standard LoRA convention)
-LORA_ALPHAS=()
-for rank in "${LORA_RANKS[@]}"; do
-	LORA_ALPHAS+=("$(( rank * 2 )).0")
-done
-# rsLoRA (Kalajdzievski, 2023): alpha MUST be rank-independent so scale = alpha / sqrt(r)
-# stabilizes variance across ranks (alpha=8.0 -> scale=2.0 at r=16, scale=1.0 at r=64).
-RSLORA_ALPHA="8.0"
+LORA_RANKS=(64 64 64 64 64)
+LORA_ALPHA="16.0"
 # VeRA (Kopiczko et al., ICLR 2024): frozen shared matrices benefit from higher rank (256)
 VERA_RANK=256
 # Adapter-based PEFT (CLIP-Adapter: Gao et al. IJCV 2023; Tip-Adapter-F: Zhang et al. ECCV 2022)
@@ -365,10 +360,8 @@ if [[ -z "${STRATEGY_LRS[$strategy_orig]+x}" ]]; then
 fi
 LEARNING_RATE="${STRATEGY_LRS[$strategy_orig]}"
 EFFECTIVE_LORA_RANK="${LORA_RANKS[$dataset_index]}"
-EFFECTIVE_LORA_ALPHA="${LORA_ALPHAS[$dataset_index]}"
-if [ "$strategy" = "rslora" ]; then
-	EFFECTIVE_LORA_ALPHA="$RSLORA_ALPHA"
-elif [ "$strategy" = "vera" ]; then
+EFFECTIVE_LORA_ALPHA="$LORA_ALPHA"
+if [ "$strategy" = "vera" ]; then
 	EFFECTIVE_LORA_RANK="$VERA_RANK"
 fi
 

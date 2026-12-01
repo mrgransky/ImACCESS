@@ -90,10 +90,12 @@ SLOPE_THRESHOLD="1e-4"
 PAIRWISE_IMP_THRESHOLD="1e-4"
 
 # Strategy-specific non-LR hyperparameters (identical to roihu_finetuner.sh for H4)
-LORA_RANK=16
-LORA_ALPHA="32.0"
+# Fixed constant alpha=16.0 at rank=64 across LoRA, LoRA+, rsLoRA, and DoRA per original papers:
+#   - LoRA / LoRA+ / DoRA: scale = alpha / r       = 16 / 64 = 0.25
+#   - rsLoRA             : scale = alpha / sqrt(r) = 16 /  8 = 2.0  (8x separation)
+LORA_RANK=64
+LORA_ALPHA="16.0"
 LORA_DROPOUT="0.0"
-RSLORA_ALPHA="8.0"
 VERA_RANK=256
 LORA_PLUS_LAMBDA="4.0"
 ADAPTER_BOTTLENECK_DIM=256
@@ -157,9 +159,7 @@ fi
 
 EFFECTIVE_LORA_RANK="$LORA_RANK"
 EFFECTIVE_LORA_ALPHA="$LORA_ALPHA"
-if [ "$strategy" = "rslora" ]; then
-	EFFECTIVE_LORA_ALPHA="$RSLORA_ALPHA"
-elif [ "$strategy" = "vera" ]; then
+if [ "$strategy" = "vera" ]; then
 	EFFECTIVE_LORA_RANK="$VERA_RANK"
 fi
 
@@ -183,6 +183,14 @@ echo "STRATEGY            : $strategy_orig (cli: $strategy)"
 echo "LEARNING_RATE       : $LEARNING_RATE"
 echo "WEIGHT_DECAY        : $WEIGHT_DECAY"
 echo "BATCH_SIZE          : $BATCH_SIZE"
+if [ "$strategy" = "lora" ] || [ "$strategy" = "lora_plus" ] || \
+   [ "$strategy" = "dora" ] || [ "$strategy" = "vera"      ] || \
+   [ "$strategy" = "rslora" ]; then
+	echo "LORA_RANK           : $EFFECTIVE_LORA_RANK"
+	echo "LORA_ALPHA          : $EFFECTIVE_LORA_ALPHA"
+	echo "LORA_DROPOUT        : $LORA_DROPOUT"
+	[ "$strategy" = "lora_plus" ] && echo "LORA_PLUS_LAMBDA    : $LORA_PLUS_LAMBDA"
+fi
 echo "ISOLATED OUTPUT_DIR : $RUN_OUT_DIR"
 echo "===================================="
 

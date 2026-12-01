@@ -10,8 +10,8 @@
 #SBATCH --cpus-per-task=20
 #SBATCH --mem=204G
 #SBATCH --partition=gpumedium
-#SBATCH --gres=gpu:gh200:1
-#SBATCH --time=00-08:00:00
+#SBATCH --gres=gpu:gh200:4
+#SBATCH --time=01-12:00:00
 #SBATCH --array=0
 ##SBATCH --begin=06:00:00
 
@@ -57,7 +57,7 @@ else
 	echo "SMALL models (single-GPU configuration)"
 	MLM_MODEL="Qwen/Qwen3.5-9B"
 	LLM_MAX_GENERATED_TOKENS=256
-	VLM_MAX_GENERATED_TOKENS=96
+	VLM_MAX_GENERATED_TOKENS=256
 fi
 
 # better performance with custom instruction prompt
