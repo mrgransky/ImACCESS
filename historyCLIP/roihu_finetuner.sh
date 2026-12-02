@@ -101,13 +101,22 @@ echo "JOBname: $SLURM_JOB_NAME, ID: $SLURM_JOB_ID, WRK_DIR: $SLURM_SUBMIT_DIR"
 echo "nNODES: $SLURM_NNODES, NODELIST: $SLURM_JOB_NODELIST, NODE_ID: $SLURM_NODEID"
 echo "nTASKS: $SLURM_NTASKS, TASKS/NODE: $SLURM_TASKS_PER_NODE, nPROCS: $SLURM_NPROCS"
 echo "CPUS_ON_NODE: $SLURM_CPUS_ON_NODE, CPUS/TASK: $SLURM_CPUS_PER_TASK"
-echo "CUDA_VISIBLE_DEVICES: ${CUDA_VISIBLE_DEVICES:-unset}"
+echo "CUDA_VISIBLE_DEVICES=${CUDA_VISIBLE_DEVICES:-unset}"
+echo "SLURM_JOB_GPUS=${SLURM_JOB_GPUS:-unset} | SLURM_STEP_GPUS=${SLURM_STEP_GPUS:-unset}"
 echo "$SLURM_SUBMIT_HOST conda virtual env from tykky module..."
 echo "${stars// /*}"
-if command -v nvidia-smi >/dev/null 2>&1; then
-	nvidia-smi || true
-	echo "${stars// /*}"
-fi
+log_gpu_state() {
+	local tag="${1:-SNAPSHOT}"
+	if command -v nvidia-smi >/dev/null 2>&1; then
+		echo "[GPU STATE: ${tag} @ $(date)]"
+		nvidia-smi || true
+		nvidia-smi --query-gpu=index,uuid,memory.total,memory.used,memory.free --format=csv || true
+		nvidia-smi --query-compute-apps=gpu_uuid,pid,process_name,used_gpu_memory --format=csv || true
+		echo "${stars// /*}"
+	fi
+}
+log_gpu_state "JOB START"
+trap 'rc=$?; echo "[ERROR] Command exited with status ${rc} at line ${LINENO}"; log_gpu_state "ON ERROR (exit ${rc})"' ERR
 ##############################################################################
 # LABEL TYPE
 # Can be overridden at submission time via:
