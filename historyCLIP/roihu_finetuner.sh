@@ -82,7 +82,10 @@
 
 # how to run:
 # !!!!!!! xxxx ensure the job name aligns with the seed value xxxx
-# SEED=42 sbatch roihu_finetuner.sh
+# SEED=42 sbatch --job-name=ft_seed_42 --array=0-32 roihu_finetuner.sh
+# SEED=1  sbatch --job-name=ft_seed_01 --array=0-32 roihu_finetuner.sh
+# SEED=2  sbatch --job-name=ft_seed_02 --array=0-32 roihu_finetuner.sh
+
 
 set -euo pipefail
 user="`whoami`"
