@@ -52,9 +52,10 @@
 #   Full 90-task grid (skips already-completed cells unless FORCE_RERUN=1):
 #     $ sbatch roihu_lr_grid_search.sh
 #   Upper-edge 30-task extension only (when 5e-6..5e-3 already completed):
-#     $ sbatch --array=6-8,15-17,24-26,33-35,42-44,51-53,60-62,69-71,78-80,87-89 roihu_lr_grid_search.sh
+#     $ FORCE_RERUN=1 sbatch --array=6-8,15-17,24-26,33-35,42-44,51-53,60-62,69-71,78-80,87-89 roihu_lr_grid_search.sh
 #
 # AFTER COMPLETION (runs in ~2s on login node):
+# $ cd 
 # $ python summarize_lr_grid_search.py --sweep_dir /scratch/project_2004072/ImACCESS/WW_DATASETs/HISTORY_X4/lr_grid_search/ViT-L-14-336px/multimodal_canonical_labels/seed_42
 ##############################################################################
 
@@ -106,16 +107,16 @@ TIP_SUPPORT_SHOTS=16
 # 2D SEARCH GRID
 # 10 TRAINABLE STRATEGIES × 9 LOG-SPACED LEARNING RATES
 TRAINABLE_STRATEGIES=(
-	"probe"          # 0  : tasks  0– 8
-	"full"           # 1  : tasks  9–17
-	"lora"           # 2  : tasks 18–26
-	"lora_plus"      # 3  : tasks 27–35
-	"rslora"         # 4  : tasks 36–44
-	"dora"           # 5  : tasks 45–53
-	"vera"           # 6  : tasks 54–62
-	"ia3"            # 7  : tasks 63–71
-	"tip_adapter_f"  # 8  : tasks 72–80
-	"clip_adapter_v" # 9  : tasks 81–89
+	"probe"          # 0  : tasks  0– 8 # (5e-6 .. 5e-2)
+	"full"           # 1  : tasks  9–17 # (5e-6 .. 5e-2)
+	"lora"           # 2  : tasks 18–26 # (5e-6 .. 5e-2)
+	"lora_plus"      # 3  : tasks 27–35 # (5e-6 .. 5e-2)
+	"rslora"         # 4  : tasks 36–44 # (5e-6 .. 5e-2)
+	"dora"           # 5  : tasks 45–53 # (5e-6 .. 5e-2)
+	"vera"           # 6  : tasks 54–62 # (5e-6 .. 5e-2)
+	"ia3"            # 7  : tasks 63–71 # (5e-6 .. 5e-2)
+	"tip_adapter_f"  # 8  : tasks 72–80 # (5e-6 .. 5e-2)
+	"clip_adapter_v" # 9  : tasks 81–89 # (5e-6 .. 5e-2)
 )
 
 LR_GRID=(
@@ -127,7 +128,7 @@ LR_GRID=(
 	"5.0e-03"        # lr 5
 	"1.0e-02"        # lr 6
 	"2.0e-02"        # lr 7
-	"5.0e-02"        # lr 8
+	"5.0e-02"        # lr 8 # Task 44 (rsLoRA @ 5e-2) RuntimeError: [ABORT] Epoch 2: zero valid batches. All 4933 batches produced NaN/Inf loss. Reduce learning_rate or lora_alpha and rerun.
 )
 
 NUM_STRATEGIES=${#TRAINABLE_STRATEGIES[@]}
