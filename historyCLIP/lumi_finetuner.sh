@@ -264,16 +264,16 @@ SEED="${SEED:-42}"
 # Selection: 0.5*(I2T + T2I) mAP@10 [shared] for open-vocab strategies; I2T mAP@10 for probe.
 declare -A STRATEGY_LRS=(
 	["zero_shot"]="0.0"          # training-free baseline
-	["probe"]="5.0e-03"          # calibrated (I2T mAP@10 = 0.4413, interior)
-	["full"]="2.0e-05"           # calibrated (composite = 0.2865, interior)
-	["lora"]="5.0e-04"           # TODO: update after r=64, alpha=16 LR grid search (--array=18-53)
-	["lora_plus"]="1.0e-04"      # TODO: update after r=64, alpha=16 LR grid search (--array=18-53)
-	["rslora"]="5.0e-04"         # TODO: update after r=64, alpha=16 LR grid search (--array=18-53)
-	["dora"]="1.0e-04"           # TODO: update after r=64, alpha=16 LR grid search (--array=18-53)
-	["vera"]="1.0e-02"           # calibrated (composite = 0.2119, interior)
-	["ia3"]="1.0e-02"            # calibrated (composite = 0.1526, interior)
-	["tip_adapter_f"]="5.0e-02"  # calibrated (composite = 0.2111, flat plateau 5e-3..5e-2)
-	["clip_adapter_v"]="5.0e-03" # calibrated (composite = 0.1968, interior)
+	["probe"]="5.0e-03"          # calibrated (I2T mAP@10 = 0.4412, interior)
+	["full"]="2.0e-05"           # calibrated (composite = 0.2847, interior)
+	["lora"]="1.0e-03"           # calibrated r=64, alpha=16 (composite = 0.2970, interior)
+	["lora_plus"]="5.0e-04"      # calibrated r=64, alpha=16 (composite = 0.2997, interior, lambda=4)
+	["rslora"]="1.0e-04"         # calibrated r=64, alpha=16 (composite = 0.2749, interior)
+	["dora"]="1.0e-03"           # calibrated r=64, alpha=16 (composite = 0.2983, interior)
+	["vera"]="2.0e-02"           # calibrated r=256 (composite = 0.2123, interior)
+	["ia3"]="5.0e-02"            # calibrated (composite = 0.1577, high-edge plateau 1e-2..5e-2)
+	["tip_adapter_f"]="1.0e-03"  # calibrated (composite = 0.2139, interior)
+	["clip_adapter_v"]="5.0e-03" # calibrated (composite = 0.1954, interior)
 	["clip_adapter_vt"]="5.0e-03"
 	["clip_adapter_t"]="5.0e-03"
 	["tip_adapter"]="0.0"        # training-free cache baseline

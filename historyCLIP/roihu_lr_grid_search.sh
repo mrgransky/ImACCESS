@@ -55,7 +55,7 @@
 #     $ FORCE_RERUN=1 sbatch --array=6-8,15-17,24-26,33-35,42-44,51-53,60-62,69-71,78-80,87-89 roihu_lr_grid_search.sh
 #
 # AFTER COMPLETION (runs in ~2s on login node):
-# $ cd 
+# $ cd /users/alijanif/WS_Farid/ImACCESS/historyCLIP
 # $ python summarize_lr_grid_search.py --sweep_dir /scratch/project_2004072/ImACCESS/WW_DATASETs/HISTORY_X4/lr_grid_search/ViT-L-14-336px/multimodal_canonical_labels/seed_42
 ##############################################################################
 
