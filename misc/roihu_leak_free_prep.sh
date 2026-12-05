@@ -11,7 +11,7 @@
 #SBATCH --mem=204G
 #SBATCH --partition=gpumedium
 #SBATCH --gres=gpu:gh200:1
-#SBATCH --time=0-12:00:00
+#SBATCH --time=1-12:00:00
 
 set -euo pipefail
 
