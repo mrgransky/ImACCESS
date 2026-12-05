@@ -1412,12 +1412,11 @@ def get_validation_metrics(
 
 	cache_file = os.path.join(
 		cache_dir,
-		# f"{dataset_name}_"
+		f"{dataset_name}_"
 		f"{finetune_strategy}_"
 		f"{model_arch_name.replace('/', '_')}_"
 		f"bs_{validation_loader.batch_size}_"
 		f"nw_{num_workers}_"
-		# f"{model_class_name}_"
 		f"val_emb.pt"
 	)
 
@@ -2767,6 +2766,7 @@ def evaluate_best_model(
 	use_probe_logits: bool = False,
 	use_tip_logits: bool = False,
 	tier_spec_path: str = None,
+	test_loader: Optional[torch.utils.data.DataLoader] = None,
 	verbose: bool = False,
 ):
 	model_source = "current"
@@ -2965,6 +2965,93 @@ def evaluate_best_model(
 	del i2t_similarity, t2i_similarity
 	torch.cuda.empty_cache()
 
+	# E3: If an independent held-out test_loader is provided (or attached on validation_loader),
+	# evaluate the EXACT loaded best checkpoint ONCE on the unseen Test set.
+	effective_test_loader = test_loader if test_loader is not None else getattr(validation_loader, "test_loader", None)
+	test_eval = None
+	if effective_test_loader is not None:
+		if verbose:
+			print("\n" + "#" * 100)
+			print(f"[HELD-OUT TEST EVALUATION] {getattr(effective_test_loader, 'name', 'TEST')} (source={model_source})")
+			print("#" * 100)
+		test_results = get_validation_metrics(
+			model=model,
+			validation_loader=effective_test_loader,
+			device=device,
+			topK_values=topk_values,
+			finetune_strategy=finetune_strategy,
+			cache_dir=cache_dir,
+			embeddings_cache=None,
+			force_recompute=True,
+			lora_params=lora_params,
+			is_training=False,
+			model_hash=get_model_hash(model),
+			temperature=temperature,
+			class_embeds_override=None if (use_probe_logits or use_tip_logits) else class_embeds_override,
+			use_probe_logits=use_probe_logits,
+			use_tip_logits=use_tip_logits,
+			active_mask=active_mask if use_probe_logits else None,
+			verbose=verbose,
+		)
+		t_i2t_sim = test_results["i2t_similarity"]
+		t_t2i_sim = test_results["t2i_similarity"]
+		t_labels = test_results["device_labels"]
+
+		test_tiered_i2t = compute_tiered_retrieval_metrics(
+			similarity_matrix=t_i2t_sim,
+			query_labels=t_labels,
+			topK_values=topk_values,
+			head_mask=head_mask,
+			rare_mask=rare_mask,
+			active_mask=active_mask,
+			mode="Image-to-Text",
+			use_fixed_masks=use_fixed_masks,
+			class_names=class_names,
+			protocol_label="TEST STANDARD (PER-RUN)",
+			verbose=verbose,
+		)
+		test_tiered_t2i = compute_tiered_retrieval_metrics(
+			similarity_matrix=t_t2i_sim,
+			query_labels=t_labels,
+			topK_values=topk_values,
+			head_mask=head_mask,
+			rare_mask=rare_mask,
+			active_mask=active_mask,
+			mode="Text-to-Image",
+			use_fixed_masks=use_fixed_masks,
+			class_names=class_names,
+			protocol_label="TEST STANDARD (PER-RUN)",
+			verbose=verbose,
+		)
+		if tier_spec_path:
+			test_shared_i2t, test_shared_t2i = evaluate_on_shared_tiers(
+				i2t_similarity=t_i2t_sim,
+				t2i_similarity=t_t2i_sim,
+				device_labels=t_labels,
+				class_names=class_names,
+				shared_protocol=shared_protocol,
+				topk_values=topk_values,
+				device=device,
+				use_fixed_masks=use_fixed_masks,
+				verbose=verbose,
+			)
+		else:
+			test_shared_i2t, test_shared_t2i = None, None
+
+		del t_i2t_sim, t_t2i_sim
+		torch.cuda.empty_cache()
+
+		test_eval = {
+			"full_metrics":      test_results["full_metrics"],
+			"img2txt_metrics":   test_results["img2txt_metrics"],
+			"txt2img_metrics":   test_results["txt2img_metrics"],
+			"tiered_i2t":        test_tiered_i2t,
+			"tiered_t2i":        test_tiered_t2i,
+			"shared_tiered_i2t": test_shared_i2t,
+			"shared_tiered_t2i": test_shared_t2i,
+			"model_loaded_from": model_source,
+		}
+
 	results = {
 		"full_metrics":      full_metrics,
 		"img2txt_metrics":   validation_results["img2txt_metrics"],
@@ -2974,6 +3061,7 @@ def evaluate_best_model(
 		"shared_tiered_i2t": shared_tiered_i2t,
 		"shared_tiered_t2i": shared_tiered_t2i,
 		"model_loaded_from": model_source,
+		"test_eval":         test_eval,
 	}
 
 	return results

@@ -292,6 +292,8 @@ def main():
 		else:
 			strategy_name = args.strategy  # e.g., 'lora', 'full', 'dora'
 
+		if torch.cuda.is_available() and args.device.type == "cuda":
+			torch.cuda.reset_peak_memory_stats(args.device)
 		run_t0 = time.time()
 		try:
 			best_model_result = finetune_functions[dataset_type][args.strategy](
@@ -377,9 +379,20 @@ def main():
 				print(f"[ISOLATED RUN FAILED] Recorded failure payload → {err_path}")
 			raise
 		run_elapsed_sec = round(time.time() - run_t0, 2)
+		peak_vram_gb = (
+			round(torch.cuda.max_memory_allocated(args.device) / (1024 ** 3), 4)
+			if (torch.cuda.is_available() and args.device.type == "cuda")
+			else 0.0
+		)
+		peak_vram_reserved_gb = (
+			round(torch.cuda.max_memory_reserved(args.device) / (1024 ** 3), 4)
+			if (torch.cuda.is_available() and args.device.type == "cuda")
+			else 0.0
+		)
+		print(f"[EFFICIENCY] strategy={strategy_name} | wall_sec={run_elapsed_sec}s | peak_vram_alloc={peak_vram_gb:.3f} GiB | peak_vram_reserved={peak_vram_reserved_gb:.3f} GiB")
 
 		# ---------------------------------------------------------
-		# Collect Strategy-Specific Hyperparameters
+		# Collect Strategy-Specific Hyperparameters + Efficiency Telemetry (R2-2)
 		# ---------------------------------------------------------
 		strategy_hyperparams = {
 			"learning_rate": args.learning_rate,
@@ -387,6 +400,9 @@ def main():
 			"dropout": args.dropout,
 			"epochs": args.epochs,
 			"batch_size": args.batch_size,
+			"wall_clock_sec": run_elapsed_sec,
+			"peak_vram_alloc_gib": peak_vram_gb,
+			"peak_vram_reserved_gib": peak_vram_reserved_gb,
 		}
 
 		# LoRA Family (lora, rslora, dora, vera, lora_plus)
@@ -439,10 +455,13 @@ def main():
 			)
 
 		if args.output_dir:
-			# Isolated mode (e.g., LR grid search): write a self-contained per-run JSON
+			# Isolated mode (e.g., LR grid search or rank ablation): write a self-contained per-run JSON
 			# without touching production retrieval_metrics_accumulated.json or seed_*_performance.json
 			per_k = extract_per_k_metrics(best_model_result, tier_key="tiered")
 			shared_per_k = extract_per_k_metrics(best_model_result, tier_key="shared_tiered")
+			test_eval = best_model_result.get("test_eval") if isinstance(best_model_result, dict) else None
+			test_per_k = extract_per_k_metrics(test_eval, tier_key="tiered") if test_eval is not None else None
+			test_shared_per_k = extract_per_k_metrics(test_eval, tier_key="shared_tiered") if test_eval is not None else None
 			run_payload = {
 				"status": "ok",
 				"strategy": strategy_name,
@@ -452,10 +471,14 @@ def main():
 				"seed": args.seed,
 				"learning_rate": args.learning_rate,
 				"elapsed_sec": run_elapsed_sec,
+				"peak_vram_alloc_gib": peak_vram_gb,
+				"peak_vram_reserved_gib": peak_vram_reserved_gb,
 				"model_loaded_from": best_model_result.get("model_loaded_from") if isinstance(best_model_result, dict) else None,
 				"hyperparameters": strategy_hyperparams,
 				"standard": per_k,
 				"shared": shared_per_k,
+				"test_standard": test_per_k,
+				"test_shared": test_shared_per_k,
 			}
 			run_json_path = os.path.join(RESULT_DIRECTORY, "run_metrics.json")
 			with open(run_json_path, "w") as rf:

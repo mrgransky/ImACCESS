@@ -8,7 +8,7 @@
 #SBATCH --nodes=1
 #SBATCH --ntasks=1
 #SBATCH --cpus-per-task=40
-#SBATCH --mem=350G
+#SBATCH --mem=212G
 #SBATCH --partition=gpumedium
 #SBATCH --gres=gpu:gh200:1
 #SBATCH --time=0-12:00:00
@@ -140,8 +140,9 @@ SAMPLINGS=(
 # Five historical image datasets, each with a corresponding single-label
 # and multi-label metadata CSV file.
 ##############################################################################
+H4_DIR="${H4_DIR:-/scratch/project_2004072/ImACCESS/WW_DATASETs/HISTORY_X4}"
 BASE_DATASET_DIRECTORY=(
-	/scratch/project_2004072/ImACCESS/WW_DATASETs/HISTORY_X4                             # dataset 0
+	"${H4_DIR}"                                                                          # dataset 0
 	/scratch/project_2004072/ImACCESS/WW_DATASETs/NATIONAL_ARCHIVE_1900-01-01_1970-12-31 # dataset 1
 	/scratch/project_2004072/ImACCESS/WW_DATASETs/EUROPEANA_1900-01-01_1970-12-31        # dataset 2
 	/scratch/project_2004072/ImACCESS/WW_DATASETs/WWII_1939-09-01_1945-09-02             # dataset 3
@@ -408,21 +409,22 @@ ADJUSTED_BATCH_SIZE="${BATCH_SIZES[$dataset_index]}"
 # CONFIGURATION SUMMARY (printed to the SLURM log for traceability)
 ##############################################################################
 echo "=== CONFIGURATION ==="
-echo "SLURM_ARRAY_TASK_ID : $SLURM_ARRAY_TASK_ID"
-echo "LABEL_TYPE          : $LABEL_TYPE"
-echo "seed: $SEED"
-echo "DATASET[$dataset_index]      : ${BASE_DATASET_DIRECTORY[$dataset_index]}"
-echo "CSV_FILE            : $METADATA_CSV"
-echo "STRATEGY[$strategy_index]    : $strategy"
+echo "SLURM_ARRAY_TASK_ID               : $SLURM_ARRAY_TASK_ID"
+echo "LABEL_TYPE                        : $LABEL_TYPE"
+echo "seed                              : $SEED"
+echo "DATASET[$dataset_index]           : ${BASE_DATASET_DIRECTORY[$dataset_index]}"
+echo "CSV_FILE                          : $METADATA_CSV"
+echo "STRATEGY[$strategy_index]         : $strategy"
 [ -n "$ADAPTER_METHOD"  ] && echo "ADAPTER_METHOD      : $ADAPTER_METHOD"
 [ -n "$BASELINE_METHOD" ] && echo "BASELINE_METHOD     : $BASELINE_METHOD"
 echo "ARCHITECTURE[$architecture_index] : $architecture"
-echo "COLUMN[$column_index]       : $column"
-echo "EPOCHS              : ${EPOCHS[$dataset_index]}"
-echo "LEARNING_RATE       : $LEARNING_RATE"
-echo "WEIGHT_DECAY        : ${WEIGHT_DECAY[$dataset_index]}"
-echo "EARLY_STOP_MIN_EPOCHS: $EARLY_STOPPING_MIN_EPOCHS"
-echo "BATCH_SIZE [default/adjusted]: ${BATCH_SIZES[$dataset_index]} / $ADJUSTED_BATCH_SIZE"
+echo "COLUMN[$column_index]             : $column"
+echo "EPOCHS                            : ${EPOCHS[$dataset_index]}"
+echo "LEARNING_RATE                     : $LEARNING_RATE"
+echo "WEIGHT_DECAY                      : ${WEIGHT_DECAY[$dataset_index]}"
+echo "EARLY_STOP_MIN_EPOCHS             : $EARLY_STOPPING_MIN_EPOCHS"
+echo "BATCH_SIZE [default/adjusted]     : ${BATCH_SIZES[$dataset_index]} / $ADJUSTED_BATCH_SIZE"
+
 # Print LoRA-specific params only when relevant
 if [ "$strategy" = "lora" ] || [ "$strategy" = "lora_plus" ] || \
 	 [ "$strategy" = "dora" ] || [ "$strategy" = "vera"      ] || \

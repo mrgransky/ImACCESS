@@ -305,55 +305,76 @@ def save_tiered_retrieval_metrics(
 	strategy_hyperparams: Optional[Dict[str, Any]] = None,
 	verbose: bool = True,
 ):
+	import fcntl
+
 	output_dir = os.path.join(dataset_directory, "outputs")
 	os.makedirs(output_dir, exist_ok=True)
 	result_dir = os.path.join(output_dir, column, f"seed_{seed}")
 	os.makedirs(result_dir, exist_ok=True)
-	per_k = extract_per_k_metrics(best_model_result, tier_key="tiered")
-	shared_per_k = extract_per_k_metrics(best_model_result, tier_key="shared_tiered")
-	# Inject hyperparameters into the combined dictionary
-	combined = {
-		"hyperparameters": strategy_hyperparams if strategy_hyperparams is not None else {},
-		"standard": per_k,
-	}
 
-	if shared_per_k is not None:
-		combined["shared"] = shared_per_k
+	def _locked_update_json(fpath: str, updater_fn):
+		lock_path = fpath + ".lock"
+		with open(lock_path, "w") as lf:
+			fcntl.flock(lf.fileno(), fcntl.LOCK_EX)
+			try:
+				data = {}
+				if os.path.exists(fpath):
+					with open(fpath, "r") as rf:
+						data = json.load(rf)
+				updater_fn(data)
+				tmp_path = fpath + f".tmp.{os.getpid()}"
+				with open(tmp_path, "w") as wf:
+					json.dump(data, wf, indent=2)
+				os.replace(tmp_path, fpath)
+				return data
+			finally:
+				fcntl.flock(lf.fileno(), fcntl.LOCK_UN)
 
-	# Save to accumulated retrieval metrics JSON
-	retrieval_tiered_fpath = os.path.join(result_dir, f"retrieval_metrics_accumulated.json")
-	retrieval_accumulated = {}
-	if os.path.exists(retrieval_tiered_fpath):
-			if verbose:
-					print(f"Loading existing results from {retrieval_tiered_fpath}")
-			with open(retrieval_tiered_fpath) as f:
-					retrieval_accumulated = json.load(f)
-	retrieval_accumulated[strategy] = combined
-	with open(retrieval_tiered_fpath, "w") as f:
-			json.dump(retrieval_accumulated, f, indent=2)
+	def _build_payload(res_dict: Dict) -> Dict:
+		per_k = extract_per_k_metrics(res_dict, tier_key="tiered")
+		shared_per_k = extract_per_k_metrics(res_dict, tier_key="shared_tiered")
+		payload = {
+			"hyperparameters": strategy_hyperparams if strategy_hyperparams is not None else {},
+			"standard": per_k,
+		}
+		if shared_per_k is not None:
+			payload["shared"] = shared_per_k
+		return payload
 
-	# Save to accumulated performance metrics JSON
+	combined = _build_payload(best_model_result)
+
+	# Save Val metrics to accumulated retrieval & performance JSONs (concurrency-safe)
+	retrieval_tiered_fpath = os.path.join(result_dir, "retrieval_metrics_accumulated.json")
+	retrieval_accumulated = _locked_update_json(
+		retrieval_tiered_fpath, lambda d: d.__setitem__(strategy, combined)
+	)
+
 	performance_fpath = os.path.join(output_dir, f"seed_{seed}_performance.json")
-	performance_accumulated = {}
-	if os.path.exists(performance_fpath):
-			if verbose:
-					print(f"Loading existing results from {performance_fpath}")
-			with open(performance_fpath) as f:
-					performance_accumulated = json.load(f)
-	if column not in performance_accumulated:
-			performance_accumulated[column] = {}
-	performance_accumulated[column][strategy] = combined
-	
-	with open(performance_fpath, "w") as f:
-		json.dump(performance_accumulated, f, indent=2)
-	
+	performance_accumulated = _locked_update_json(
+		performance_fpath, lambda d: d.setdefault(column, {}).__setitem__(strategy, combined)
+	)
+
+	# E3: If independent held-out Test metrics are present, save them separately to seed_{seed}_test_performance.json
+	test_eval = best_model_result.get("test_eval") if isinstance(best_model_result, dict) else None
+	if test_eval is not None:
+		test_combined = _build_payload(test_eval)
+		test_ret_fpath = os.path.join(result_dir, "test_retrieval_metrics_accumulated.json")
+		_locked_update_json(test_ret_fpath, lambda d: d.__setitem__(strategy, test_combined))
+
+		test_perf_fpath = os.path.join(output_dir, f"seed_{seed}_test_performance.json")
+		_locked_update_json(
+			test_perf_fpath, lambda d: d.setdefault(column, {}).__setitem__(strategy, test_combined)
+		)
+		if verbose:
+			print(f"[HELD-OUT TEST METRICS] Saved '{strategy}' ({column}) -> {test_perf_fpath}")
+
 	if verbose:
 		print(f"\nRetrieval Tiered Metrics:")
 		collected_retrieval_methods = list(retrieval_accumulated.keys())
 		n_methods = len(collected_retrieval_methods)
 		print(f"'{strategy}' strategy results appended to {retrieval_tiered_fpath}")
 		print(f">> {n_methods} collected method(s): {collected_retrieval_methods}")
-		if shared_per_k is None:
+		if "shared" not in combined:
 			print(
 				f"[NOTE] No shared-vocabulary protocol results present for this run "
 				f"(shared_protocol_path was not provided to evaluate_best_model)"

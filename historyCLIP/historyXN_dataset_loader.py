@@ -259,53 +259,57 @@ class HistoricalArchivesSingleLabelDataset(torch.utils.data.Dataset):
 def get_multi_label_datasets(metadata_fpth: str, col:str):
 	ddir = os.path.dirname(metadata_fpth)
 
-	df = pd.read_csv(
-		filepath_or_buffer=metadata_fpth, 
+	metadata_train_fpth = os.path.join(ddir, metadata_fpth.replace('.csv', '_train.csv'))
+	metadata_val_fpth = os.path.join(ddir, metadata_fpth.replace('.csv', '_val.csv'))
+	metadata_test_fpth = os.path.join(ddir, metadata_fpth.replace('.csv', '_test.csv'))
+
+	print(f"Loading {metadata_train_fpth}")
+	df_train = pd.read_csv(
+		filepath_or_buffer=metadata_train_fpth,
 		on_bad_lines='skip',
-		dtype=dtypes, 
+		dtype=dtypes,
 		low_memory=False,
 	)
-	print(f"[MULTI-LABEL] {metadata_fpth} {df.shape}")
-	print(df.info(verbose=True, memory_usage=True))
 
-	# Create label mapping from all unique labels in the dataset
+	print(f"Loading {metadata_val_fpth}")
+	df_val = pd.read_csv(
+		filepath_or_buffer=metadata_val_fpth,
+		on_bad_lines='skip',
+		dtype=dtypes,
+		low_memory=False,
+	)
+
+	df_test = None
+	if os.path.exists(metadata_test_fpth):
+		print(f"Loading {metadata_test_fpth} (independent held-out TEST split)")
+		df_test = pd.read_csv(
+			filepath_or_buffer=metadata_test_fpth,
+			on_bad_lines='skip',
+			dtype=dtypes,
+			low_memory=False,
+		)
+
+	# E2 Leak-Free Fix: build label vocabulary STRICTLY from df_train (never val/test/full CSV)
 	all_labels = set()
-	for labels_str in df[col]:
+	for labels_str in df_train[col]:
 		try:
 			labels = ast.literal_eval(labels_str)
 			all_labels.update(labels)
 		except (ValueError, SyntaxError):
 			continue
-	
+
 	# Convert to sorted list for deterministic ordering
 	all_labels = sorted(all_labels)
 	label_dict = {label: idx for idx, label in enumerate(all_labels)}
-	print(f"[VOCAB] {col} {len(label_dict)} {type(label_dict)} unique labels")
-	# print(json.dumps(label_dict, indent=2, ensure_ascii=False))
-	# print("="*100)
-
-	metadata_train_fpth = os.path.join(ddir, metadata_fpth.replace('.csv', '_train.csv'))
-	metadata_val_fpth = os.path.join(ddir, metadata_fpth.replace('.csv', '_val.csv'))
-
-	print(f"Loading {metadata_train_fpth}")
-	df_train = pd.read_csv(
-		filepath_or_buffer=metadata_train_fpth, 
-		on_bad_lines='skip',
-		dtype=dtypes, 
-		low_memory=False,
-	)
-	
-	print(f"Loading {metadata_val_fpth}")
-	df_val = pd.read_csv(
-		filepath_or_buffer=metadata_val_fpth,
-		on_bad_lines='skip',
-		dtype=dtypes, 
-		low_memory=False,
-	)	
+	print(f"[VOCAB (TRAIN-ONLY)] {col} {len(label_dict)} {type(label_dict)} unique labels")
 
 	# Add label vectors to dataframes
-	print(f">> Adding label vectors to dataframes: df_train {df_train.shape}, df_val {df_val.shape}")
-	for df_split in [df_train, df_val]:
+	splits_to_vec = [df_train, df_val] + ([df_test] if df_test is not None else [])
+	print(
+		f">> Adding label vectors to dataframes: df_train {df_train.shape}, df_val {df_val.shape}"
+		+ (f", df_test {df_test.shape}" if df_test is not None else "")
+	)
+	for df_split in splits_to_vec:
 		label_vectors = []
 		for labels_str in df_split[col]:
 			try:
@@ -326,9 +330,11 @@ def get_multi_label_datasets(metadata_fpth: str, col:str):
 	# print()
 
 	print(f"\nVAL {type(df_val)} {df_val.shape}\n{list(df_val.columns)}")
-	# print(df_val[['img_path', 'multimodal_canonical_labels', 'label_vector']].head(10))
+	if df_test is not None:
+		print(f"\nTEST {type(df_test)} {df_test.shape}\n{list(df_test.columns)}")
 	print("="*100)
 
+	df_val.attrs["df_test"] = df_test
 	return df_train, df_val, label_dict
 
 def custom_collate_fn(batch):
@@ -792,7 +798,42 @@ def get_multi_label_dataloaders(
 		drop_last=False,
 	)
 	val_loader.name = f"{dataset_name.lower()}_multilabel_validation".upper()
-	
+
+	# E3: Optional independent held-out TEST loader (attached on val_loader.test_loader)
+	df_test = val_dataset.data_frame.attrs.get("df_test", None)
+	if df_test is None:
+		_test_fpth = os.path.join(ddir, metadata_fpth.replace('.csv', '_test.csv'))
+		if os.path.exists(_test_fpth):
+			df_test = pd.read_csv(filepath_or_buffer=_test_fpth, on_bad_lines='skip', dtype=dtypes, low_memory=False)
+	if df_test is not None:
+		test_dataset = HistoricalArchivesMultiLabelDataset(
+			dataset_name=dataset_name,
+			train=False,
+			data_frame=df_test.sort_values(by="img_path").reset_index(drop=True),
+			transform=preprocess,
+			label_dict=label_dict,
+			cache_size=0,  # Streaming mode for single-pass held-out test evaluation
+			cache_workers=0,
+			col=col,
+		)
+		test_dataset.split = "Test"
+		print(test_dataset)
+		test_loader = torch.utils.data.DataLoader(
+			dataset=test_dataset,
+			batch_size=batch_size,
+			shuffle=False,
+			pin_memory=torch.cuda.is_available(),
+			num_workers=num_workers,
+			prefetch_factor=2 if num_workers > 0 else None,
+			persistent_workers=False,
+			drop_last=False,
+		)
+		test_loader.name = f"{dataset_name.lower()}_multilabel_test".upper()
+		print_loader_info(loader=test_loader)
+		val_loader.test_loader = test_loader
+	else:
+		val_loader.test_loader = None
+
 	print_loader_info(loader=train_loader)
 	print_loader_info(loader=val_loader)
 

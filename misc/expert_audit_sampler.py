@@ -1,0 +1,706 @@
+#!/usr/bin/env python3
+"""
+Expert Pseudo-Label Quality Audit Sampler & 2-Stage Blind Offline UI (JOCCH E1)
+================================================================================
+
+Generates a compact, self-contained annotation package (`expert_audit_pack/`)
+stratified across all 4 historical archives (NARA, WWII, Europeana, SMU) and
+label frequency tiers (Head / Body / Tail).
+
+Implements a strict 2-STAGE BLIND PROTOCOL to eliminate anchoring bias on Recall:
+  - STAGE 1 (BLIND): Shows ONLY the image + original archival title & description.
+    Raw LLM/VLM and canonical labels are HIDDEN. The expert independently lists
+    salient visual/archival concepts and clicks "Lock Blind Concepts & Reveal".
+  - STAGE 2 (VERIFICATION): Once Stage 1 is locked (read-only), the canonical
+    pseudo-labels and raw LLM/VLM extractions are revealed. The expert:
+      (a) Judges each canonical label for Precision + 5-class error taxonomy, and
+      (b) Marks each of their locked Stage-1 concepts as "Covered" vs. "Missed (FN)"
+          against the revealed canonical label set.
+
+Outputs inside `--out_dir`:
+  - images/H4_001.jpg ...     (resized thumbnails, ~15 MB total for 200 images)
+  - annotate.html             (zero-server offline browser UI with localStorage
+                               auto-save and 1-click JSON/CSV export)
+  - annotator_template.csv    (spreadsheet fallback)
+  - sample_manifest.json      (full provenance, tier, and source attribution)
+
+Usage (Roihu):
+    python misc/expert_audit_sampler.py \
+        --csv_file  /scratch/project_2004072/ImACCESS/WW_DATASETs/HISTORY_X4/leak_free/metadata_multi_label_multimodal_test.csv \
+        --train_csv /scratch/project_2004072/ImACCESS/WW_DATASETs/HISTORY_X4/leak_free/metadata_multi_label_multimodal_train.csv \
+        --out_dir   /scratch/project_2004072/ImACCESS/WW_DATASETs/HISTORY_X4/leak_free/expert_audit_pack \
+        --n_samples 200 \
+        --seed 42
+"""
+
+import argparse
+import ast
+import json
+import math
+import os
+from collections import Counter
+from typing import Any, Dict, List
+
+import numpy as np
+import pandas as pd
+from PIL import Image, ImageFile
+
+ImageFile.LOAD_TRUNCATED_IMAGES = True
+
+
+def parse_list(val: Any) -> List[str]:
+	if isinstance(val, list):
+		return [str(x).strip() for x in val if x is not None and str(x).strip()]
+	if val is None or (isinstance(val, float) and math.isnan(val)):
+		return []
+	if isinstance(val, str):
+		s = val.strip()
+		if not s or s.lower() == "nan":
+			return []
+		try:
+			p = ast.literal_eval(s)
+			if isinstance(p, list):
+				return [str(x).strip() for x in p if x is not None and str(x).strip()]
+		except (ValueError, SyntaxError):
+			return []
+	return []
+
+
+def compute_label_tiers(train_df: pd.DataFrame, col: str = "multimodal_canonical_labels") -> Dict[str, str]:
+	"""Assign each Train canonical label to 'head' (Pareto 80%), 'tail' (bottom 20%), or 'body'."""
+	counts = Counter(l for s in train_df[col] for l in parse_list(s))
+	if not counts:
+		return {}
+	ordered = counts.most_common()
+	total = sum(c for _, c in ordered)
+	cum = 0
+	head_set = set()
+	for lbl, c in ordered:
+		head_set.add(lbl)
+		cum += c
+		if cum / total >= 0.80:
+			break
+	non_head = [lbl for lbl, _ in ordered if lbl not in head_set]
+	n_tail = max(1, int(round(0.20 * len(ordered))))
+	tail_set = set(non_head[-n_tail:])
+	tiers = {}
+	for lbl, _ in ordered:
+		if lbl in head_set:
+			tiers[lbl] = "head"
+		elif lbl in tail_set:
+			tiers[lbl] = "tail"
+		else:
+			tiers[lbl] = "body"
+	print(
+		f"[E1:TIERS] Computed strictly from Train ({len(train_df):,} rows, {len(ordered):,} classes): "
+		f"head={len(head_set):,} (Pareto 80%), body={len(ordered)-len(head_set)-len(tail_set):,}, "
+		f"tail={len(tail_set):,} (bottom 20%)"
+	)
+	return tiers
+
+
+def sample_stratified(
+	df: pd.DataFrame,
+	tiers: Dict[str, str],
+	n_samples: int = 200,
+	seed: int = 42,
+) -> pd.DataFrame:
+	"""
+	Stratify across all 4 archives (with scaled minimum floors for SMU and Europeana)
+	AND across samples containing Tail, Body, and Head-only labels.
+	"""
+	rng = np.random.RandomState(seed)
+	df = df.copy().reset_index(drop=True)
+	df["_mm"] = df["multimodal_canonical_labels"].apply(parse_list)
+	n_before = len(df)
+	df = df[df["_mm"].apply(len) > 0].reset_index(drop=True)
+	if len(df) != n_before:
+		print(f"[E1:SAMPLE] Filtered {n_before - len(df)} empty-label rows before sampling.")
+
+	def _sample_tier(lbls: List[str]) -> str:
+		tset = {tiers.get(l, "tail") for l in lbls}
+		if "tail" in tset:
+			return "has_tail"
+		if "body" in tset:
+			return "has_body"
+		return "head_only"
+
+	df["_tier_bucket"] = df["_mm"].apply(_sample_tier)
+
+	if "dataset" not in df.columns:
+		df["dataset"] = "HISTORY_X4"
+
+	ds_counts = df["dataset"].value_counts().to_dict()
+	print(f"[E1:POOL] Available pool ({len(df):,} rows) by archive: {ds_counts}")
+	print(f"[E1:POOL] Available pool by tier bucket: {df['_tier_bucket'].value_counts().to_dict()}")
+
+	quotas: Dict[str, int] = {}
+	floors = {
+		"SMU": min(max(1, int(round(n_samples * 0.10))), sum(v for k, v in ds_counts.items() if "SMU" in k.upper())),
+		"EUROPEANA": min(max(1, int(round(n_samples * 0.175))), sum(v for k, v in ds_counts.items() if "EUROPEANA" in k.upper())),
+	}
+	assigned_floor = 0
+	for ds in sorted(ds_counts.keys()):
+		fl = 0
+		for tag, val in floors.items():
+			if tag in ds.upper():
+				fl = val
+		quotas[ds] = fl
+		assigned_floor += fl
+
+	remaining_budget = max(0, n_samples - assigned_floor)
+	rem_pool = {ds: max(0, ds_counts[ds] - quotas[ds]) for ds in ds_counts}
+	total_rem_pool = max(1, sum(rem_pool.values()))
+	for ds in sorted(ds_counts.keys()):
+		extra = int(round(remaining_budget * (rem_pool[ds] / total_rem_pool)))
+		quotas[ds] = min(ds_counts[ds], quotas[ds] + extra)
+
+	largest_ds = max(ds_counts.keys(), key=lambda k: ds_counts[k])
+	drift = n_samples - sum(quotas.values())
+	quotas[largest_ds] = max(0, min(ds_counts[largest_ds], quotas[largest_ds] + drift))
+	print(f"[E1:QUOTAS] Target archive quotas (sum={sum(quotas.values())}): {quotas}")
+
+	selected_indices = []
+	for ds, q in quotas.items():
+		sub = df[df["dataset"] == ds]
+		t_targets = {
+			"has_tail": int(round(q * 0.40)),
+			"has_body": int(round(q * 0.35)),
+			"head_only": q - int(round(q * 0.40)) - int(round(q * 0.35)),
+		}
+		picked_ds = []
+		for tb, tq in t_targets.items():
+			pool = sub[sub["_tier_bucket"] == tb].index.tolist()
+			rng.shuffle(pool)
+			picked_ds.extend(pool[:tq])
+		if len(picked_ds) < q:
+			leftover = [i for i in sub.index.tolist() if i not in set(picked_ds)]
+			rng.shuffle(leftover)
+			picked_ds.extend(leftover[: q - len(picked_ds)])
+		selected_indices.extend(picked_ds[:q])
+
+	rng.shuffle(selected_indices)
+	return df.loc[selected_indices].reset_index(drop=True)
+
+
+HTML_TEMPLATE = r"""<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>HISTORY-X4 2-Stage Blind Expert Pseudo-Label Audit (JOCCH E1)</title>
+<style>
+  :root { --bg: #0f172a; --card: #1e293b; --muted: #94a3b8; --text: #f1f5f9; --accent: #38bdf8; --ok: #22c55e; --err: #ef4444; --warn: #f59e0b; }
+  * { box-sizing: border-box; font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif; }
+  body { margin: 0; background: var(--bg); color: var(--text); }
+  header { position: sticky; top: 0; z-index: 10; background: #020617; border-bottom: 1px solid #334155; padding: 12px 20px; display: flex; flex-wrap: wrap; gap: 12px; align-items: center; justify-content: space-between; }
+  .brand { font-weight: 700; font-size: 16px; color: var(--accent); }
+  .controls { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+  input[type="text"], textarea, select { background: #0f172a; color: var(--text); border: 1px solid #475569; border-radius: 6px; padding: 7px 10px; font-size: 13px; }
+  button { background: #334155; color: var(--text); border: 1px solid #475569; border-radius: 6px; padding: 7px 12px; cursor: pointer; font-size: 13px; font-weight: 600; }
+  button:hover { background: #475569; }
+  button.primary { background: #0284c7; border-color: #0ea5e9; }
+  button.primary:hover { background: #0369a1; }
+  button.lockbtn { background: #7c3aed; border-color: #a78bfa; width: 100%; margin-top: 10px; padding: 10px; font-size: 14px; }
+  button.lockbtn:hover { background: #6d28d9; }
+  main { max-width: 1260px; margin: 18px auto; padding: 0 16px 60px; display: grid; grid-template-columns: 1.05fr 1fr; gap: 18px; }
+  @media (max-width: 900px) { main { grid-template-columns: 1fr; } }
+  .panel { background: var(--card); border: 1px solid #334155; border-radius: 10px; padding: 16px; }
+  .img-wrap { text-align: center; background: #020617; border-radius: 8px; padding: 8px; min-height: 360px; display: flex; align-items: center; justify-content: center; }
+  .img-wrap img { max-width: 100%; max-height: 540px; border-radius: 4px; object-fit: contain; }
+  .meta { margin-top: 12px; font-size: 13px; line-height: 1.5; color: #cbd5e1; }
+  .meta b { color: var(--text); }
+  .badge { display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 11px; font-weight: 700; background: #334155; color: #e2e8f0; margin-right: 6px; }
+  .badge.tail { background: #7c2d12; color: #fed7aa; }
+  .badge.body { background: #1e3a8a; color: #bfdbfe; }
+  .badge.head { background: #14532d; color: #bbf7d0; }
+  .badge.stage1 { background: #4c1d95; color: #ddd6fe; }
+  .badge.stage2 { background: #065f46; color: #a7f3d0; }
+  .stage-box { background: #0f172a; border: 1px solid #475569; border-radius: 8px; padding: 12px; margin-bottom: 14px; }
+  .lbl-row { background: #0f172a; border: 1px solid #334155; border-radius: 8px; padding: 10px 12px; margin-bottom: 10px; }
+  .lbl-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; gap: 8px; }
+  .lbl-name { font-size: 15px; font-weight: 700; color: #f8fafc; }
+  .verdict-group { display: flex; flex-wrap: wrap; gap: 6px; }
+  .vbtn { padding: 5px 9px; font-size: 12px; border-radius: 6px; border: 1px solid #475569; background: #1e293b; color: #cbd5e1; cursor: pointer; }
+  .vbtn.active-correct { background: #166534; border-color: #22c55e; color: #fff; }
+  .vbtn.active-err { background: #991b1b; border-color: #ef4444; color: #fff; }
+  .vbtn.active-info { background: #1d4ed8; border-color: #60a5fa; color: #fff; }
+  .progress { font-size: 13px; color: var(--muted); }
+  .rubric { font-size: 12px; color: var(--muted); margin-top: 12px; line-height: 1.5; background: #0f172a; padding: 10px; border-radius: 8px; border: 1px solid #334155; }
+  .hidden { display: none; }
+</style>
+</head>
+<body>
+<header>
+  <div>
+    <div class="brand">HISTORY-X4 2-Stage Blind Expert Audit (JOCCH E1)</div>
+    <div class="progress" id="progressText">Loading...</div>
+  </div>
+  <div class="controls">
+    <label style="font-size:13px;">Annotator ID: <input type="text" id="annotatorId" placeholder="e.g. farid / elina / sanna" style="width:160px;" /></label>
+    <button onclick="prevItem()">&larr; Prev</button>
+    <select id="jumpSelect" onchange="jumpTo(this.value)"></select>
+    <button onclick="nextItem()">Next &rarr;</button>
+    <button class="primary" onclick="exportJSON()">Export JSON</button>
+    <button onclick="exportCSV()">Export CSV</button>
+  </div>
+</header>
+
+<main>
+  <section class="panel">
+    <div class="img-wrap"><img id="sampleImg" src="" alt="Historical sample" /></div>
+    <div class="meta" id="metaBox"></div>
+  </section>
+
+  <section class="panel">
+    <!-- STAGE 1: BLIND ELICITATION -->
+    <div class="stage-box" id="stage1Box">
+      <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:6px;">
+        <span style="font-weight:700; font-size:14px;">Stage 1: Independent Blind Concept Elicitation</span>
+        <span class="badge stage1" id="stage1Badge">BLIND (Labels Hidden)</span>
+      </div>
+      <div style="font-size:12px; color:#94a3b8; margin-bottom:8px;">
+        Before seeing any model-generated labels, list the 2–6 most salient, reusable visual/archival concepts
+        (objects, scenes, occupations, vehicles, infrastructure) supported by the image and metadata, separated by commas.
+      </div>
+      <textarea id="blindInput" style="width:100%; min-height:66px;" placeholder="e.g. dump truck, construction site, mud, road construction" oninput="saveBlindDraft()"></textarea>
+      <button type="button" class="lockbtn" id="lockBtn" onclick="lockAndReveal()">
+        Lock Blind Concepts &amp; Reveal Pseudo-Labels &rarr;
+      </button>
+    </div>
+
+    <!-- STAGE 2: REVEALED PSEUDO-LABELS + BLIND RECALL MATCHING -->
+    <div id="stage2Box" class="hidden">
+      <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px;">
+        <h3 style="margin:0; font-size:15px;">Stage 2A: Judge Canonical Pseudo-Labels (Precision &amp; Error Taxonomy)</h3>
+        <span class="badge stage2">REVEALED</span>
+      </div>
+      <div id="rawProvBox" style="font-size:12px; color:#94a3b8; margin-bottom:10px; background:#0f172a; padding:8px; border-radius:6px; border:1px solid #334155;"></div>
+      <div id="labelsBox"></div>
+
+      <h3 style="margin:14px 0 8px; font-size:15px;">Stage 2B: Match Your Locked Blind Concepts (Unanchored Recall)</h3>
+      <div style="font-size:12px; color:#94a3b8; margin-bottom:8px;">
+        For each concept you independently listed in Stage 1, mark whether it is semantically <b>Covered</b> by the revealed canonical labels or <b>Missed (FN)</b>.
+      </div>
+      <div id="blindMatchBox"></div>
+
+      <div style="margin-top:10px;">
+        <label style="font-size:12px; color:#94a3b8;">Optional notes:</label>
+        <input type="text" id="notesInput" style="width:100%; margin-top:4px;" placeholder="Brief note on ambiguous image, metadata, or synonym match" oninput="saveNotes()" />
+      </div>
+    </div>
+
+    <div class="rubric">
+      <b>Verdict Definitions (aligned with Section 3.2.3 Error Taxonomy):</b><br/>
+      • <b>Correct</b>: Concept accurately describes a visible entity/scene OR a concrete visually grounded concept unambiguously supported by metadata. (Optionally tag evidence: <i>Img / Meta / Both</i>.)<br/>
+      • <b>Granularity Mismatch</b>: Label is overly broad or overly narrow relative to the image/metadata (e.g., parent term loses key specificity or raw term was over-generalized).<br/>
+      • <b>Metonymic Drift</b>: Caption describes an abstract event/topic rather than the depicted scene, so the extracted concept is topically related to metadata but visually absent.<br/>
+      • <b>Canonicalization Overreach</b>: Raw extracted term was valid, but agglomerative clustering merged two distinct concepts into a mismatched canonical label.<br/>
+      • <b>Hallucination / Entity / OCR / Lang</b>: Concept is visually and textually unsupported, a named person/admin code/OCR artifact, a non-English string, or an anachronism.
+    </div>
+  </section>
+</main>
+
+<script>
+const SAMPLES = __SAMPLES_JSON__;
+const VERDICTS = [
+  { key: "correct", label: "Correct", cls: "active-correct" },
+  { key: "err_granularity_mismatch", label: "Granularity Mismatch", cls: "active-err" },
+  { key: "err_metonymic_drift", label: "Metonymic Drift", cls: "active-err" },
+  { key: "err_canonical_overreach", label: "Canonicalization Overreach", cls: "active-err" },
+  { key: "err_hallucination_artifact", label: "Hallucination / Entity / OCR / Lang", cls: "active-err" }
+];
+const EVIDENCES = [
+  { key: "image", label: "Img" },
+  { key: "metadata", label: "Meta" },
+  { key: "both", label: "Both" }
+];
+
+const STORAGE_KEY = "history_x4_expert_audit_v2_blind";
+let state = JSON.parse(localStorage.getItem(STORAGE_KEY) || '{"annotator_id":"","items":{}}');
+let idx = 0;
+
+function persist() {
+  state.annotator_id = document.getElementById("annotatorId").value.trim();
+  localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+  updateProgress();
+}
+
+function getItemState(sid) {
+  if (!state.items[sid]) {
+    state.items[sid] = {
+      stage1_locked: false,
+      stage1_locked_at: null,
+      blind_draft: "",
+      blind_concepts: [],
+      blind_matches: {},
+      verdicts: {},
+      evidence: {},
+      notes: ""
+    };
+  }
+  return state.items[sid];
+}
+
+function isComplete(sample) {
+  const st = state.items[sample.sample_id];
+  if (!st || !st.stage1_locked) return false;
+  const allVerdicts = sample.canonical_labels.every(l => Boolean(st.verdicts[l.label]));
+  const allBlindMatched = (st.blind_concepts || []).every(c => Boolean(st.blind_matches[c]));
+  return allVerdicts && allBlindMatched;
+}
+
+function updateProgress() {
+  const done = SAMPLES.filter(isComplete).length;
+  document.getElementById("progressText").textContent =
+    `Sample ${idx + 1} / ${SAMPLES.length}  |  Completed: ${done} / ${SAMPLES.length} (${(100 * done / SAMPLES.length).toFixed(1)}%)`;
+  const sel = document.getElementById("jumpSelect");
+  if (sel.options.length === SAMPLES.length) {
+    SAMPLES.forEach((s, i) => {
+      sel.options[i].textContent = `${isComplete(s) ? "✓ " : "○ "}#${i + 1} (${s.archive_short})`;
+    });
+    sel.selectedIndex = idx;
+  }
+}
+
+function escapeHtml(str) {
+  return String(str).replace(/[&<>"']/g, m => ({ "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;" }[m]));
+}
+
+function render() {
+  const s = SAMPLES[idx];
+  const st = getItemState(s.sample_id);
+  document.getElementById("sampleImg").src = s.rel_image_path;
+  document.getElementById("metaBox").innerHTML = `
+    <div style="margin-bottom:8px;">
+      <span class="badge">${s.archive_short}</span>
+      <span class="badge">${s.sample_id}</span>
+    </div>
+    <div><b>Title:</b> ${escapeHtml(s.title || "(none)")}</div>
+    <div style="margin-top:6px;"><b>Description:</b> ${escapeHtml(s.description || "(none)")}</div>
+  `;
+
+  // Stage 1 UI
+  const blindEl = document.getElementById("blindInput");
+  const lockBtn = document.getElementById("lockBtn");
+  const stage1Badge = document.getElementById("stage1Badge");
+  const stage2Box = document.getElementById("stage2Box");
+
+  if (!st.stage1_locked) {
+    blindEl.disabled = false;
+    blindEl.value = st.blind_draft || "";
+    lockBtn.classList.remove("hidden");
+    stage1Badge.textContent = "BLIND (Labels Hidden)";
+    stage2Box.classList.add("hidden");
+  } else {
+    blindEl.disabled = true;
+    blindEl.value = (st.blind_concepts || []).join(", ");
+    lockBtn.classList.add("hidden");
+    stage1Badge.textContent = `LOCKED (${st.blind_concepts.length} concepts)`;
+    stage2Box.classList.remove("hidden");
+
+    document.getElementById("rawProvBox").innerHTML = `
+      <b>Raw LLM:</b> ${escapeHtml((s.raw_llm || []).join(", ") || "(none)")}<br/>
+      <b>Raw VLM:</b> ${escapeHtml((s.raw_vlm || []).join(", ") || "(none)")}
+    `;
+
+    // Stage 2A: Canonical label verdicts
+    const box = document.getElementById("labelsBox");
+    box.innerHTML = "";
+    s.canonical_labels.forEach(item => {
+      const cur = st.verdicts[item.label] || "";
+      const curEv = st.evidence[item.label] || "";
+      const row = document.createElement("div");
+      row.className = "lbl-row";
+      const lblJson = JSON.stringify(item.label).replace(/'/g, "&#39;");
+      row.innerHTML = `
+        <div class="lbl-header">
+          <span class="lbl-name">${escapeHtml(item.label)}</span>
+          <span>
+            <span class="badge ${item.tier}">${item.tier}</span>
+            <span class="badge">${item.source_hint}</span>
+          </span>
+        </div>
+        <div class="verdict-group">
+          ${VERDICTS.map(v => `
+            <button type="button" class="vbtn ${cur === v.key ? v.cls : ""}"
+              onclick="setVerdict('${s.sample_id}', ${lblJson}, '${v.key}')">
+              ${v.label}
+            </button>
+          `).join("")}
+        </div>
+        ${cur === "correct" ? `
+          <div style="margin-top:7px; display:flex; align-items:center; gap:6px; font-size:11px; color:#94a3b8;">
+            <span>Evidence (optional):</span>
+            ${EVIDENCES.map(e => `
+              <button type="button" class="vbtn ${curEv === e.key ? "active-info" : ""}" style="padding:2px 7px; font-size:11px;"
+                onclick="setEvidence('${s.sample_id}', ${lblJson}, '${e.key}')">${e.label}</button>
+            `).join("")}
+          </div>
+        ` : ""}
+      `;
+      box.appendChild(row);
+    });
+
+    // Stage 2B: Match locked blind concepts
+    const bmBox = document.getElementById("blindMatchBox");
+    bmBox.innerHTML = "";
+    if (!st.blind_concepts || st.blind_concepts.length === 0) {
+      bmBox.innerHTML = `<div style="font-size:12px; color:#94a3b8;">(No blind concepts entered in Stage 1.)</div>`;
+    } else {
+      st.blind_concepts.forEach(c => {
+        const curM = st.blind_matches[c] || "";
+        const cJson = JSON.stringify(c).replace(/'/g, "&#39;");
+        const row = document.createElement("div");
+        row.className = "lbl-row";
+        row.style.display = "flex";
+        row.style.justifyContent = "space-between";
+        row.style.alignItems = "center";
+        row.innerHTML = `
+          <span style="font-weight:600; font-size:13px;">${escapeHtml(c)}</span>
+          <div class="verdict-group">
+            <button type="button" class="vbtn ${curM === "covered" ? "active-correct" : ""}"
+              onclick="setBlindMatch('${s.sample_id}', ${cJson}, 'covered')">Covered by Canonical</button>
+            <button type="button" class="vbtn ${curM === "missed" ? "active-err" : ""}"
+              onclick="setBlindMatch('${s.sample_id}', ${cJson}, 'missed')">Missed (FN)</button>
+          </div>
+        `;
+        bmBox.appendChild(row);
+      });
+    }
+    document.getElementById("notesInput").value = st.notes || "";
+  }
+  updateProgress();
+}
+
+function saveBlindDraft() {
+  getItemState(SAMPLES[idx].sample_id).blind_draft = document.getElementById("blindInput").value;
+  persist();
+}
+
+function lockAndReveal() {
+  const s = SAMPLES[idx];
+  const st = getItemState(s.sample_id);
+  const raw = (document.getElementById("blindInput").value || "").trim();
+  const parsed = raw ? raw.replace(/;/g, ",").split(",").map(x => x.trim()).filter(Boolean) : [];
+  if (parsed.length === 0) {
+    if (!confirm("You did not enter any blind concepts in Stage 1. Lock anyway with 0 blind concepts?")) return;
+  }
+  // Deduplicate case-insensitively preserving order
+  const seen = new Set();
+  const uniq = [];
+  parsed.forEach(c => { const k = c.toLowerCase(); if (!seen.has(k)) { seen.add(k); uniq.push(c); } });
+  st.blind_concepts = uniq;
+  st.stage1_locked = true;
+  st.stage1_locked_at = new Date().toISOString();
+  // Auto-pre-mark exact case-insensitive matches as 'covered' (annotator can override)
+  const canonLower = new Set(s.canonical_labels.map(x => x.label.toLowerCase()));
+  uniq.forEach(c => { if (canonLower.has(c.toLowerCase())) st.blind_matches[c] = "covered"; });
+  persist();
+  render();
+}
+
+function setVerdict(sid, label, verdict) {
+  getItemState(sid).verdicts[label] = verdict;
+  persist();
+  render();
+}
+function setEvidence(sid, label, ev) {
+  getItemState(sid).evidence[label] = ev;
+  persist();
+  render();
+}
+function setBlindMatch(sid, concept, status) {
+  getItemState(sid).blind_matches[concept] = status;
+  persist();
+  render();
+}
+function saveNotes() {
+  getItemState(SAMPLES[idx].sample_id).notes = document.getElementById("notesInput").value;
+  persist();
+}
+function prevItem() { if (idx > 0) { idx--; render(); } }
+function nextItem() { if (idx < SAMPLES.length - 1) { idx++; render(); } }
+function jumpTo(v) { idx = parseInt(v, 10); render(); }
+
+function downloadFile(content, filename, mime) {
+  const blob = new Blob([content], { type: mime });
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = filename;
+  a.click();
+}
+
+function exportJSON() {
+  persist();
+  const aid = state.annotator_id || "annotator_unnamed";
+  const payload = {
+    protocol: "2stage_blind_v2",
+    annotator_id: aid,
+    exported_at: new Date().toISOString(),
+    n_samples: SAMPLES.length,
+    items: state.items
+  };
+  downloadFile(JSON.stringify(payload, null, 2), `audit_${aid}.json`, "application/json");
+}
+
+function exportCSV() {
+  persist();
+  const aid = state.annotator_id || "annotator_unnamed";
+  const rows = [["annotator_id","sample_id","archive","label","tier","source_hint","verdict","evidence","blind_concepts","missed_blind_concepts","notes"]];
+  SAMPLES.forEach(s => {
+    const st = getItemState(s.sample_id);
+    const missed = (st.blind_concepts || []).filter(c => st.blind_matches[c] === "missed").join("; ");
+    const allB = (st.blind_concepts || []).join("; ");
+    s.canonical_labels.forEach(item => {
+      rows.push([
+        aid, s.sample_id, s.archive_short, item.label, item.tier, item.source_hint,
+        st.verdicts[item.label] || "", st.evidence[item.label] || "", allB, missed, st.notes || ""
+      ].map(x => `"${String(x).replace(/"/g, '""')}"`));
+    });
+  });
+  downloadFile(rows.map(r => r.join(",")).join("\n"), `audit_${aid}.csv`, "text/csv");
+}
+
+window.addEventListener("DOMContentLoaded", () => {
+  document.getElementById("annotatorId").value = state.annotator_id || "";
+  document.getElementById("annotatorId").addEventListener("input", persist);
+  const sel = document.getElementById("jumpSelect");
+  SAMPLES.forEach((s, i) => {
+    const opt = document.createElement("option");
+    opt.value = i;
+    opt.textContent = `#${i + 1}`;
+    sel.appendChild(opt);
+  });
+  render();
+});
+</script>
+</body>
+</html>
+"""
+
+
+def main():
+	parser = argparse.ArgumentParser(description="Build 2-stage blind stratified expert audit package for JOCCH E1")
+	parser.add_argument("--csv_file", "-csv", type=str, required=True, help="Split CSV to sample from (e.g. ..._test.csv)")
+	parser.add_argument("--train_csv", type=str, required=True, help="Train CSV used strictly to compute Head/Body/Tail tiers")
+	parser.add_argument("--out_dir", "-o", type=str, required=True, help="Output directory for self-contained audit pack")
+	parser.add_argument("--n_samples", "-n", type=int, default=200)
+	parser.add_argument("--thumb_max_side", type=int, default=768)
+	parser.add_argument("--seed", type=int, default=42)
+	args = parser.parse_args()
+
+	os.makedirs(os.path.join(args.out_dir, "images"), exist_ok=True)
+	train_df = pd.read_csv(args.train_csv, usecols=["multimodal_canonical_labels"], low_memory=False)
+	tiers = compute_label_tiers(train_df)
+
+	df = pd.read_csv(args.csv_file, low_memory=False)
+	sampled = sample_stratified(df, tiers=tiers, n_samples=args.n_samples, seed=args.seed)
+
+	manifest_items = []
+	csv_rows = []
+	n_thumb_ok = 0
+	n_thumb_miss = 0
+
+	for i, row in sampled.iterrows():
+		sid = f"H4_{i+1:03d}"
+		img_path = str(row.get("img_path", ""))
+		rel_img = f"images/{sid}.jpg"
+		dst_img = os.path.join(args.out_dir, rel_img)
+
+		if os.path.exists(img_path):
+			try:
+				with Image.open(img_path) as im:
+					im = im.convert("RGB")
+					_resample_lanczos = getattr(Image, "Resampling", Image).LANCZOS
+					im.thumbnail((args.thumb_max_side, args.thumb_max_side), _resample_lanczos)
+					im.save(dst_img, format="JPEG", quality=85)
+					n_thumb_ok += 1
+			except Exception as e:
+				print(f"[WARN] Could not thumbnail {img_path}: {e}")
+				n_thumb_miss += 1
+		else:
+			n_thumb_miss += 1
+
+		ds = str(row.get("dataset", "HISTORY_X4"))
+		ds_short = ds.split("_")[0]
+		mm_canon = parse_list(row.get("multimodal_canonical_labels"))
+		llm_canon = set(parse_list(row.get("llm_canonical_labels")))
+		vlm_canon = set(parse_list(row.get("vlm_canonical_labels")))
+		raw_llm = parse_list(row.get("llm_based_labels"))
+		raw_vlm = parse_list(row.get("vlm_based_labels"))
+
+		lbl_entries = []
+		for lbl in mm_canon:
+			in_l = lbl in llm_canon or lbl.lower() in {x.lower() for x in raw_llm}
+			in_v = lbl in vlm_canon or lbl.lower() in {x.lower() for x in raw_vlm}
+			if in_l and in_v:
+				src = "LLM+VLM"
+			elif in_l:
+				src = "LLM"
+			elif in_v:
+				src = "VLM"
+			else:
+				src = "Canonical"
+			tier = tiers.get(lbl, "tail")
+			lbl_entries.append({"label": lbl, "tier": tier, "source_hint": src})
+			csv_rows.append({
+				"sample_id": sid,
+				"archive": ds_short,
+				"doc_url": row.get("doc_url", ""),
+				"rel_image_path": rel_img,
+				"title": str(row.get("title", "") or "")[:300],
+				"label": lbl,
+				"tier": tier,
+				"source_hint": src,
+				"verdict": "",
+				"evidence": "",
+				"blind_concepts": "",
+				"missed_blind_concepts": "",
+				"notes": "",
+			})
+
+		manifest_items.append({
+			"sample_id": sid,
+			"archive": ds,
+			"archive_short": ds_short,
+			"tier_bucket": row["_tier_bucket"],
+			"doc_url": str(row.get("doc_url", "") or ""),
+			"img_path": img_path,
+			"rel_image_path": rel_img,
+			"title": str(row.get("title", "") or ""),
+			"description": str(row.get("description", "") or "")[:800],
+			"raw_llm": raw_llm,
+			"raw_vlm": raw_vlm,
+			"canonical_labels": lbl_entries,
+		})
+
+	with open(os.path.join(args.out_dir, "sample_manifest.json"), "w") as f:
+		json.dump(manifest_items, f, indent=2, ensure_ascii=False)
+
+	pd.DataFrame(csv_rows).to_csv(os.path.join(args.out_dir, "annotator_template.csv"), index=False)
+
+	html_out = HTML_TEMPLATE.replace("__SAMPLES_JSON__", json.dumps(manifest_items, ensure_ascii=False))
+	with open(os.path.join(args.out_dir, "annotate.html"), "w", encoding="utf-8") as f:
+		f.write(html_out)
+
+	ds_summary = Counter(x["archive_short"] for x in manifest_items)
+	tb_summary = Counter(x["tier_bucket"] for x in manifest_items)
+	lbl_tier_summary = Counter(l["tier"] for x in manifest_items for l in x["canonical_labels"])
+	lbl_src_summary = Counter(l["source_hint"] for x in manifest_items for l in x["canonical_labels"])
+	n_total_lbls = sum(len(x["canonical_labels"]) for x in manifest_items)
+	print("\n" + "=" * 88)
+	print(f"[E1: 2-STAGE BLIND AUDIT PACK CREATED] -> {args.out_dir}")
+	print("=" * 88)
+	print(f"  ├─ Samples                 : {len(manifest_items)} (thumbnails ok={n_thumb_ok}, missing={n_thumb_miss})")
+	print(f"  ├─ Total canonical labels  : {n_total_lbls} (avg {n_total_lbls/max(len(manifest_items),1):.2f}/image)")
+	print(f"  ├─ Samples by archive      : {dict(ds_summary)}")
+	print(f"  ├─ Samples by tier bucket  : {dict(tb_summary)}")
+	print(f"  ├─ Labels by tier          : {dict(lbl_tier_summary)}")
+	print(f"  ├─ Labels by source hint   : {dict(lbl_src_summary)}")
+	print(f"  └─ Open {os.path.join(args.out_dir, 'annotate.html')} in any browser.")
+	print("=" * 88)
+
+
+if __name__ == "__main__":
+	main()
