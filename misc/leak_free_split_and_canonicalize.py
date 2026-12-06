@@ -274,27 +274,45 @@ def compute_image_hashes(
 def find_dhash_near_duplicates(
 	dhashes: np.ndarray,
 	valid_mask: np.ndarray,
-	max_hamming: int = 6,
+	max_hamming: int = 4,
+	min_entropy_bits: int = 8,
 	verbose: bool = True,
-) -> List[Tuple[int, int]]:
+) -> List[Tuple[int, int, int]]:
 	"""
 	Exact multi-index hashing (MIH) for 64-bit dHash with Hamming <= max_hamming.
-	Splits 64 bits into 8 bands of 8 bits (or 4 bands of 16 bits for speed when
-	max_hamming <= 6; with 4 bands of 16 bits, any pair with Hamming <= 3 shares a band;
-	with 8 bands of 8 bits, any pair with Hamming <= 7 is GUARANTEED to share at least
-	one exact 8-bit band!). To avoid huge buckets in 8-bit bands, we use 4x16-bit bands
-	plus 7x9-bit overlapping bands (pigeonhole-exact for max_hamming <= 6).
+	Filters out low-entropy/near-constant hashes (popcount < min_entropy_bits or
+	> 64 - min_entropy_bits, e.g., blank or heavily bordered archival scans) that
+	otherwise act as super-hubs causing transitive Union-Find percolation.
+	Returns list of (idx_a, idx_b, hamming_dist).
 	"""
 	t0 = time.time()
 	valid_idx = np.where(valid_mask)[0]
 	vals = dhashes[valid_idx]
-	n = len(valid_idx)
+
+	# Popcount lookup table for 16-bit chunks
+	pop16 = np.array([bin(i).count("1") for i in range(65536)], dtype=np.uint8)
+
+	def popcount_vec(arr: np.ndarray) -> np.ndarray:
+		return (
+			pop16[arr & np.uint64(0xFFFF)]
+			+ pop16[(arr >> np.uint64(16)) & np.uint64(0xFFFF)]
+			+ pop16[(arr >> np.uint64(32)) & np.uint64(0xFFFF)]
+			+ pop16[(arr >> np.uint64(48)) & np.uint64(0xFFFF)]
+		)
+
+	def hamming_vec(a: np.uint64, b_arr: np.ndarray) -> np.ndarray:
+		return popcount_vec(np.bitwise_xor(a, b_arr))
+
+	# Drop low-entropy / near-constant dHashes (e.g. flat scans, thick borders)
+	n_low_entropy = 0
+	if min_entropy_bits > 0 and len(vals) > 0:
+		pcs = popcount_vec(vals)
+		hi_ent = (pcs >= min_entropy_bits) & (pcs <= (64 - min_entropy_bits))
+		n_low_entropy = int((~hi_ent).sum())
+		valid_idx = valid_idx[hi_ent]
+		vals = vals[hi_ent]
 
 	# 7 disjoint 9-bit bands cover bits [0..62] (pigeonhole: Hamming <= 6 => >=1 identical band!)
-	# Each band has 512 buckets; to keep comparison fast, we compare pairs inside each bucket
-	# using vectorized numpy XOR + popcount, skipping ultra-generic constant-image hashes
-	# (e.g. blank white/black scans where >200 images share the exact same dHash band).
-	band_shifts = [i * 9 for i in range(7)]
 	band_mask = np.uint64((1 << 9) - 1)
 
 	# First group exact dHash matches (Hamming == 0)
@@ -305,37 +323,25 @@ def find_dhash_near_duplicates(
 	# Unique dHashes -> representative index list
 	uniq_vals = np.array(list(exact_buckets.keys()), dtype=np.uint64)
 	uniq_groups = list(exact_buckets.values())
-	edges: Set[Tuple[int, int]] = set()
+	edges: Dict[Tuple[int, int], int] = {}
 
-	# Add exact dHash edges (skip degenerate all-0 / all-1 hashes with >500 blank images)
+	# Add exact dHash edges (skip pathological exact buckets > 50 identical hashes)
 	n_exact_edges = 0
 	for v, grp in zip(uniq_vals.tolist(), uniq_groups):
 		if len(grp) > 1:
-			if v in (0, (1 << 64) - 1) and len(grp) > 50:
+			if len(grp) > 50:
 				continue
 			root = grp[0]
 			for other in grp[1:]:
 				a, b = (root, other) if root < other else (other, root)
-				edges.add((a, b))
+				edges[(a, b)] = 0
 				n_exact_edges += 1
-
-	# Popcount lookup table for 16-bit chunks
-	pop16 = np.array([bin(i).count("1") for i in range(65536)], dtype=np.uint8)
-
-	def hamming_vec(a: np.uint64, b_arr: np.ndarray) -> np.ndarray:
-		x = np.bitwise_xor(a, b_arr)
-		return (
-			pop16[x & np.uint64(0xFFFF)]
-			+ pop16[(x >> np.uint64(16)) & np.uint64(0xFFFF)]
-			+ pop16[(x >> np.uint64(32)) & np.uint64(0xFFFF)]
-			+ pop16[(x >> np.uint64(48)) & np.uint64(0xFFFF)]
-		)
 
 	# Banded search over unique dHashes (fast even for 120K images)
 	u_n = len(uniq_vals)
 	if max_hamming > 0 and u_n > 1:
 		# Use 4 bands of 16 bits for fast exact lookup of Hamming <= 3,
-		# and if max_hamming > 3 also check 7 bands of 9 bits on non-degenerate buckets.
+		# and if max_hamming > 3 use 7 bands of 9 bits (pigeonhole-exact up to Hamming <= 6).
 		band_defs = [(i * 16, np.uint64(0xFFFF)) for i in range(4)]
 		if max_hamming > 3:
 			band_defs = [(i * 9, band_mask) for i in range(7)]
@@ -365,14 +371,18 @@ def find_dhash_near_duplicates(
 							checked_pairs.add(pair)
 							r2 = uniq_groups[u2][0]
 							a, b = (r1, r2) if r1 < r2 else (r2, r1)
-							edges.add((a, b))
+							d_val = int(dists[int(h_off)])
+							if (a, b) not in edges or d_val < edges[(a, b)]:
+								edges[(a, b)] = d_val
 
+	edge_list = [(a, b, d) for (a, b), d in edges.items()]
 	if verbose:
 		print(
-			f"[E3:DHASH] Found {len(edges):,} dHash near-duplicate edges "
-			f"(exact={n_exact_edges:,}, max_hamming={max_hamming}) in {time.time() - t0:.1f}s"
+			f"[E3:DHASH] Found {len(edge_list):,} dHash candidate edges "
+			f"(exact={n_exact_edges:,}, max_hamming={max_hamming}, "
+			f"low_entropy_skipped={n_low_entropy:,}) in {time.time() - t0:.1f}s"
 		)
-	return list(edges)
+	return edge_list
 
 
 class _SimpleImagePathDataset(torch.utils.data.Dataset):
@@ -397,13 +407,13 @@ def compute_clip_visual_near_duplicates(
 	clip_architecture: str,
 	device: torch.device,
 	cache_path: str,
-	cos_threshold: float = 0.95,
+	cos_threshold: float = 0.96,
 	topk: int = 10,
 	batch_size: int = 256,
 	num_workers: int = 16,
 	download_root: Optional[str] = None,
 	verbose: bool = True,
-) -> Tuple[List[Tuple[int, int]], np.ndarray]:
+) -> Tuple[List[Tuple[int, int, float]], np.ndarray]:
 	"""
 	Extract frozen CLIP image embeddings (cached to .npy) and find visual
 	near-duplicate pairs via GPU mutual-kNN with cosine >= cos_threshold.
@@ -494,31 +504,40 @@ def compute_clip_visual_near_duplicates(
 		torch.cuda.empty_cache()
 
 	# Build directed adjacency above threshold, then keep mutual edges (and ultra-high >= 0.985)
-	adj: Dict[int, Set[int]] = defaultdict(set)
-	ultra_edges: Set[Tuple[int, int]] = set()
+	adj: Dict[int, Dict[int, float]] = defaultdict(dict)
+	edge_scores: Dict[Tuple[int, int], float] = {}
 	for i in range(n):
 		for j_pos in range(topk):
 			s = float(nbr_sims[i, j_pos])
 			if s < cos_threshold:
 				break
 			j = int(nbr_indices[i, j_pos])
-			adj[i].add(j)
+			adj[i][j] = s
 			if s >= 0.985:
 				a, b = (i, j) if i < j else (j, i)
-				ultra_edges.add((a, b))
+				if (a, b) not in edge_scores or s > edge_scores[(a, b)]:
+					edge_scores[(a, b)] = s
 
-	edges: Set[Tuple[int, int]] = set(ultra_edges)
 	for i, nbrs in adj.items():
-		for j in nbrs:
+		for j, s_ij in nbrs.items():
 			if i < j and i in adj.get(j, ()):
-				edges.add((i, j))
+				s_pair = max(s_ij, adj[j][i])
+				if (i, j) not in edge_scores or s_pair > edge_scores[(i, j)]:
+					edge_scores[(i, j)] = s_pair
+
+	# Sort strongest visual similarity edges first for greedy merging
+	edges_sorted = sorted(
+		((a, b, s) for (a, b), s in edge_scores.items()),
+		key=lambda x: x[2],
+		reverse=True,
+	)
 
 	if verbose:
 		print(
-			f"[E3:CLIP-DUP] Found {len(edges):,} CLIP visual near-duplicate edges "
+			f"[E3:CLIP-DUP] Found {len(edges_sorted):,} CLIP visual near-duplicate edges "
 			f"(mutual cos >= {cos_threshold} or cos >= 0.985) in {time.time() - t1:.1f}s"
 		)
-	return list(edges), embs
+	return edges_sorted, embs
 
 
 # =============================================================================
@@ -530,9 +549,11 @@ def build_leakage_control_groups(
 	clip_architecture: str,
 	device: torch.device,
 	cache_dir: str,
-	cos_threshold: float = 0.95,
-	dhash_max_hamming: int = 6,
+	cos_threshold: float = 0.96,
+	dhash_max_hamming: int = 4,
+	dhash_clip_verify_cos: float = 0.85,
 	max_container_group_size: int = 250,
+	max_atomic_group_size: int = 500,
 	num_workers: int = 20,
 	download_root: Optional[str] = None,
 	skip_clip_dups: bool = False,
@@ -543,12 +564,41 @@ def build_leakage_control_groups(
 	Build atomic connected-component group IDs so no near-duplicate image,
 	identical archival record, box/folder container, event gallery, or shared
 	descriptive title crosses Train / Val / Test partitions.
+
+	Anti-percolation safeguards prevent false transitive chaining into giant
+	connected components:
+	  1. Exact signals (img_path, SHA-256, and CLIP cos >= 0.985) ALWAYS merge.
+	  2. dHash near-duplicate candidates (low-entropy hashes excluded) are
+	     cross-verified against frozen CLIP embeddings (cos >= dhash_clip_verify_cos)
+	     when available, eliminating false-positive B&W scan/border bridges.
+	  3. Heuristic edges (dHash, CLIP < 0.985, archival containers, titles) are
+	     merged strongest-first with a component-size ceiling (max_atomic_group_size)
+	     so unrelated containers never transitively percolate into mega-components.
 	"""
 	n = len(df)
 	uf = UnionFind(n)
 	audit: Dict[str, Any] = {"n_samples": n}
 
-	# Signal A1: Exact img_path duplicates
+	def _guarded_union(a: int, b: int, max_size: Optional[int]) -> Tuple[bool, bool]:
+		"""Return (merged, blocked_by_size_guard)."""
+		ra, rb = uf.find(a), uf.find(b)
+		if ra == rb:
+			return False, False
+		if max_size is not None and (uf.size[ra] + uf.size[rb]) > max_size:
+			return False, True
+		return uf.union(ra, rb), False
+
+	def _log_stage(stage_label: str, n_merges: int, n_blocked: int = 0) -> None:
+		if not verbose:
+			return
+		roots = {uf.find(i) for i in range(n)}
+		max_sz = max(uf.size[r] for r in roots)
+		print(
+			f"[E3:STAGE] {stage_label:30s} | merges={n_merges:6,} | "
+			f"blocked={n_blocked:5,} | groups={len(roots):7,} | max_group={max_sz:6,}"
+		)
+
+	# Signal A1: Exact img_path duplicates (UNCONDITIONAL)
 	path_groups: Dict[str, List[int]] = defaultdict(list)
 	for i, p in enumerate(df["img_path"].astype(str).tolist()):
 		path_groups[p].append(i)
@@ -559,10 +609,30 @@ def build_leakage_control_groups(
 				if uf.union(idxs[0], j):
 					n_path_edges += 1
 	audit["exact_img_path_merges"] = n_path_edges
+	_log_stage("A1 exact img_path", n_path_edges)
 
-	# Signal A2 + B1: SHA-256 exact byte duplicates + 64-bit dHash near-duplicates
+	# Compute / load frozen CLIP embeddings FIRST so dHash candidates can be CLIP-verified
+	clip_edges: List[Tuple[int, int, float]] = []
+	clip_embs: Optional[np.ndarray] = None
+	if not skip_clip_dups:
+		arch_tag = clip_architecture.replace("/", "_").replace("@", "_")
+		emb_cache = os.path.join(cache_dir, f"clip_visual_embs_{arch_tag}_{n}.npy")
+		clip_edges, clip_embs = compute_clip_visual_near_duplicates(
+			img_paths=df["img_path"].astype(str).tolist(),
+			clip_architecture=clip_architecture,
+			device=device,
+			cache_path=emb_cache,
+			cos_threshold=cos_threshold,
+			num_workers=num_workers,
+			download_root=download_root,
+			verbose=verbose,
+		)
+
+	# Signal A2 + B1: SHA-256 exact byte duplicates (UNCONDITIONAL) + CLIP-verified dHash near-dups
 	n_sha_edges = 0
 	n_dhash_edges = 0
+	n_dhash_rejected_clip = 0
+	n_dhash_blocked_size = 0
 	if not skip_image_hashes:
 		shas, (dhashes, valid_dhash) = compute_image_hashes(
 			df["img_path"].astype(str).tolist(),
@@ -578,35 +648,63 @@ def build_leakage_control_groups(
 				for j in idxs[1:]:
 					if uf.union(idxs[0], j):
 						n_sha_edges += 1
+		_log_stage("A2 exact SHA-256", n_sha_edges)
 
-		dhash_edges = find_dhash_near_duplicates(
+		dhash_candidates = find_dhash_near_duplicates(
 			dhashes, valid_dhash, max_hamming=dhash_max_hamming, verbose=verbose
 		)
-		for a, b in dhash_edges:
-			if uf.union(a, b):
+		# Verify dHash candidates with frozen CLIP embeddings to eliminate B&W scan/border false positives
+		verified_dhash: List[Tuple[int, int, int, float]] = []
+		if clip_embs is not None and dhash_clip_verify_cos > 0:
+			emb_norms = np.linalg.norm(clip_embs.astype(np.float32), axis=1)
+			for a, b, hdist in dhash_candidates:
+				if emb_norms[a] > 0.5 and emb_norms[b] > 0.5:
+					c_sim = float(np.dot(clip_embs[a].astype(np.float32), clip_embs[b].astype(np.float32)))
+					if c_sim >= dhash_clip_verify_cos:
+						verified_dhash.append((a, b, hdist, c_sim))
+					else:
+						n_dhash_rejected_clip += 1
+				elif hdist <= 2:
+					verified_dhash.append((a, b, hdist, 1.0))
+				else:
+					n_dhash_rejected_clip += 1
+		else:
+			verified_dhash = [(a, b, hdist, 1.0) for a, b, hdist in dhash_candidates]
+
+		# Merge lowest Hamming distance / highest CLIP cosine first
+		verified_dhash.sort(key=lambda x: (x[2], -x[3]))
+		for a, b, hdist, c_sim in verified_dhash:
+			# Exact dHash + very high CLIP similarity merges unconditionally; softer edges respect ceiling
+			cap = None if (hdist == 0 and c_sim >= 0.92) else max_atomic_group_size
+			merged, blocked = _guarded_union(a, b, cap)
+			if merged:
 				n_dhash_edges += 1
+			elif blocked:
+				n_dhash_blocked_size += 1
+		_log_stage(
+			f"B1 dHash (rej_clip={n_dhash_rejected_clip:,})",
+			n_dhash_edges,
+			n_dhash_blocked_size,
+		)
 	audit["exact_sha256_merges"] = n_sha_edges
 	audit["dhash_near_dup_merges"] = n_dhash_edges
+	audit["dhash_rejected_by_clip_verify"] = n_dhash_rejected_clip
+	audit["dhash_blocked_by_size_guard"] = n_dhash_blocked_size
 
-	# Signal B2: Frozen CLIP visual near-duplicates (mutual-kNN cos >= cos_threshold)
+	# Signal B2: Frozen CLIP visual near-duplicates (sorted strongest-first)
 	n_clip_edges = 0
+	n_clip_blocked_size = 0
 	if not skip_clip_dups:
-		arch_tag = clip_architecture.replace("/", "_").replace("@", "_")
-		emb_cache = os.path.join(cache_dir, f"clip_visual_embs_{arch_tag}_{n}.npy")
-		clip_edges, _ = compute_clip_visual_near_duplicates(
-			img_paths=df["img_path"].astype(str).tolist(),
-			clip_architecture=clip_architecture,
-			device=device,
-			cache_path=emb_cache,
-			cos_threshold=cos_threshold,
-			num_workers=num_workers,
-			download_root=download_root,
-			verbose=verbose,
-		)
-		for a, b in clip_edges:
-			if uf.union(a, b):
+		for a, b, s_val in clip_edges:
+			cap = None if s_val >= 0.985 else max_atomic_group_size
+			merged, blocked = _guarded_union(a, b, cap)
+			if merged:
 				n_clip_edges += 1
+			elif blocked:
+				n_clip_blocked_size += 1
+		_log_stage("B2 CLIP mutual-kNN", n_clip_edges, n_clip_blocked_size)
 	audit["clip_visual_near_dup_merges"] = n_clip_edges
+	audit["clip_blocked_by_size_guard"] = n_clip_blocked_size
 
 	# Signal C: Archival provenance containers + per-archive descriptive titles
 	container_buckets: Dict[str, List[int]] = defaultdict(list)
@@ -624,6 +722,7 @@ def build_leakage_control_groups(
 			cross_title_buckets[norm_t].append(i)
 
 	n_container_merges = 0
+	n_container_blocked = 0
 	n_oversized_containers = 0
 	n_oversized_items = 0
 	for ckey, idxs in container_buckets.items():
@@ -631,8 +730,11 @@ def build_leakage_control_groups(
 			continue
 		if len(idxs) <= max_container_group_size:
 			for j in idxs[1:]:
-				if uf.union(idxs[0], j):
+				merged, blocked = _guarded_union(idxs[0], j, max_atomic_group_size)
+				if merged:
 					n_container_merges += 1
+				elif blocked:
+					n_container_blocked += 1
 		else:
 			# Oversized archival bucket (e.g., mega-gallery): sub-group by first 4 title tokens
 			# so event/series clusters stay atomic without creating 5,000-image super-blocks.
@@ -647,28 +749,43 @@ def build_leakage_control_groups(
 			for sub_idxs in sub_buckets.values():
 				if 1 < len(sub_idxs) <= max_container_group_size:
 					for j in sub_idxs[1:]:
-						if uf.union(sub_idxs[0], j):
+						merged, blocked = _guarded_union(sub_idxs[0], j, max_atomic_group_size)
+						if merged:
 							n_container_merges += 1
+						elif blocked:
+							n_container_blocked += 1
+	_log_stage("C archival containers", n_container_merges, n_container_blocked)
 
 	n_title_merges = 0
+	n_title_blocked = 0
 	for tkey, idxs in title_buckets.items():
 		if 1 < len(idxs) <= max_container_group_size * 2:
 			for j in idxs[1:]:
-				if uf.union(idxs[0], j):
+				merged, blocked = _guarded_union(idxs[0], j, max_atomic_group_size)
+				if merged:
 					n_title_merges += 1
+				elif blocked:
+					n_title_blocked += 1
 
 	n_cross_title_merges = 0
+	n_cross_title_blocked = 0
 	for tkey, idxs in cross_title_buckets.items():
 		if 1 < len(idxs) <= max_container_group_size * 2:
 			for j in idxs[1:]:
-				if uf.union(idxs[0], j):
+				merged, blocked = _guarded_union(idxs[0], j, max_atomic_group_size)
+				if merged:
 					n_cross_title_merges += 1
+				elif blocked:
+					n_cross_title_blocked += 1
+	_log_stage("D titles (per+cross)", n_title_merges + n_cross_title_merges, n_title_blocked + n_cross_title_blocked)
 
 	audit["archival_container_merges"] = n_container_merges
+	audit["archival_container_blocked_size"] = n_container_blocked
 	audit["oversized_containers_subgrouped"] = n_oversized_containers
 	audit["oversized_container_items"] = n_oversized_items
 	audit["per_archive_title_merges"] = n_title_merges
 	audit["cross_archive_title_merges"] = n_cross_title_merges
+	audit["title_blocked_size"] = n_title_blocked + n_cross_title_blocked
 
 	comps = uf.components()
 	comp_sizes = np.array([len(v) for v in comps.values()], dtype=np.int64)
@@ -742,7 +859,7 @@ def group_aware_multilabel_stratified_split(
 
 	# Global raw label frequencies (only labels with count >= 3 guide stratification;
 	# ultra-rare singletons don't create noisy tie-breaks)
-	raw_counts = Counter(l for lbls in raw_labels for l in lbls)
+	raw_counts = Counter(l for lbls in raw_labels if lbls for l in lbls)
 	strat_vocab = {l for l, c in raw_counts.items() if c >= 3}
 
 	# Target capacities
@@ -762,7 +879,7 @@ def group_aware_multilabel_stratified_split(
 		g_size = len(idxs)
 		g_ds = Counter(datasets_arr[i] for i in idxs)
 		g_lbls = Counter(
-			l for i in idxs for l in raw_labels[i] if l in strat_vocab
+			l for i in idxs if raw_labels[i] for l in raw_labels[i] if l in strat_vocab
 		)
 		rarest_freq = min((raw_counts[l] for l in g_lbls), default=10**9)
 		# Primary bucket: large groups (>5) placed first so they never overshoot budgets;
@@ -970,6 +1087,8 @@ def fit_train_and_project_heldout(
 	unseen_raw_set: Set[str] = set()
 	for split_raw in (val_raw, test_raw):
 		for lbls in split_raw:
+			if not lbls:
+				continue
 			for l in lbls:
 				if l not in exact_map and l.lower() not in lower_map:
 					unseen_raw_set.add(l)
@@ -1047,6 +1166,8 @@ def fit_train_and_project_heldout(
 			torch.cuda.empty_cache()
 
 	# 4. Apply frozen mapping to Val and Test with full accounting
+	train_canonical_lower_set = {k.lower() for k in train_canonical_map}
+
 	def _project_split(split_raw: List[List[str]], split_name: str):
 		out = []
 		n_exact = 0
@@ -1058,14 +1179,14 @@ def fit_train_and_project_heldout(
 
 		for lbls in split_raw:
 			mapped = []
-			for l in lbls:
+			for l in (lbls or []):
 				if l in exact_map:
 					mapped.append(exact_map[l])
 					n_exact += 1
 				elif l.lower() in lower_map:
 					mapped.append(lower_map[l.lower()])
 					n_exact += 1
-				elif l in train_canonical_map or l.lower() in {k.lower() for k in train_canonical_map}:
+				elif l in train_canonical_map or l.lower() in train_canonical_lower_set:
 					# Seen in Train but belonged to a rare/purged Train cluster
 					n_dropped_rare_train += 1
 				elif l in oov_proj_map:
@@ -1129,7 +1250,7 @@ def fit_train_and_project_heldout(
 	source_audit = {
 		"label_source": label_source,
 		"elapsed_sec": round(time.time() - t0, 1),
-		"n_train_raw_unique": len({l for x in train_raw for l in x}),
+		"n_train_raw_unique": len({l for x in train_raw if x for l in x}),
 		"n_train_canonicals_before_freq": n_canon_before_freq,
 		"n_train_canonicals_retained": len(retained_vocab),
 		"train_non_empty_samples": sum(1 for x in train_canon if len(x) > 0),
@@ -1232,9 +1353,11 @@ def main():
 	parser.add_argument("--train_ratio", type=float, default=0.65)
 	parser.add_argument("--val_ratio", type=float, default=0.15)
 	parser.add_argument("--test_ratio", type=float, default=0.20)
-	parser.add_argument("--clip_dup_threshold", type=float, default=0.95)
-	parser.add_argument("--dhash_max_hamming", type=int, default=6)
+	parser.add_argument("--clip_dup_threshold", type=float, default=0.96)
+	parser.add_argument("--dhash_max_hamming", type=int, default=4)
+	parser.add_argument("--dhash_clip_verify_cos", type=float, default=0.85, help="Min frozen CLIP cosine to accept a dHash near-duplicate edge")
 	parser.add_argument("--max_container_group_size", type=int, default=250)
+	parser.add_argument("--max_atomic_group_size", type=int, default=500, help="Percolation guard ceiling for heuristic Union-Find merges")
 	parser.add_argument("--batch_size", type=int, default=2048)
 	parser.add_argument("--num_workers", type=int, default=20)
 	parser.add_argument("--device", type=str, default="cuda:0" if torch.cuda.is_available() else "cpu")
@@ -1296,11 +1419,34 @@ def main():
 		shutil.copy2(orig_spacy_cache, local_spacy_cache)
 	load_spacy_cache(local_spacy_cache)
 	try:
-		mm_raw = _post_process_(mm_raw, col="multimodal_labels", digit_filtering=args.digit_filtering, verbose=args.verbose)
-		llm_raw = _post_process_(llm_raw, col="llm_based_labels", digit_filtering=args.digit_filtering, verbose=False)
-		vlm_raw = _post_process_(vlm_raw, col="vlm_based_labels", digit_filtering=args.digit_filtering, verbose=False)
+		mm_raw = _post_process_(
+			mm_raw,
+			col="multimodal_labels",
+			digit_filtering=args.digit_filtering,
+			apply_global_harmonization=False,
+			verbose=args.verbose,
+		)
+		llm_raw = _post_process_(
+			llm_raw,
+			col="llm_based_labels",
+			digit_filtering=args.digit_filtering,
+			apply_global_harmonization=False,
+			verbose=False,
+		)
+		vlm_raw = _post_process_(
+			vlm_raw,
+			col="vlm_based_labels",
+			digit_filtering=args.digit_filtering,
+			apply_global_harmonization=False,
+			verbose=False,
+		)
 	finally:
 		save_spacy_cache(local_spacy_cache)
+
+	# _post_process_ returns None for samples with 0 surviving keywords; coerce to []
+	mm_raw = [x if x is not None else [] for x in mm_raw]
+	llm_raw = [x if x is not None else [] for x in llm_raw]
+	vlm_raw = [x if x is not None else [] for x in vlm_raw]
 
 	# Keep core provenance columns (preserve dataset, id, doc_id, doc_url, img_url, img_path, title, description, doc_year, country)
 	keep_cols = [
@@ -1325,7 +1471,9 @@ def main():
 		cache_dir=outputs_dir,
 		cos_threshold=args.clip_dup_threshold,
 		dhash_max_hamming=args.dhash_max_hamming,
+		dhash_clip_verify_cos=args.dhash_clip_verify_cos,
 		max_container_group_size=args.max_container_group_size,
+		max_atomic_group_size=args.max_atomic_group_size,
 		num_workers=args.num_workers,
 		download_root=os.path.join(dataset_dir, "models") if os.path.exists(os.path.join(dataset_dir, "models")) else None,
 		skip_clip_dups=args.skip_clip_dups,

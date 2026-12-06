@@ -444,6 +444,7 @@ def _post_process_(
 	max_kw_word_length: int = 10,
 	apply_lemmatization: bool = False, # let embedding-based canonicalization merge singulars, plurals, and casing variations.
 	apply_normalization: bool = False, # let embedding-based canonicalization merge synonyms and near-synonym
+	apply_global_harmonization: bool = True, # set False for strictly per-sample pre-split cleaning (zero cross-sample stats)
 	verbose: bool = False,
 ) -> List[List[str]]:
 	pp_st = time.time()
@@ -2946,17 +2947,18 @@ def _post_process_(
 	# TWO-STEP GLOBAL HARMONIZATION (Plurals + Casing)
 	# 'seaplanes' → 'seaplane'
 	# Locomotive vs locomotive
-	processed_batch, vocab, was_adopted = global_corpus_harmonization(
-		processed_batch=processed_batch,
-		vocab=vocab,
-		col=col,
-		plurale_tantum=PLURALE_TANTUM,
-		protected_plurals=PROTECTED_PLURALS,
-		min_relative_singleton_drop=2.0,
-		min_attested_merges=10,
-		max_allowed_occurrence_loss=2.0,
-		verbose=verbose,
-	)
+	if apply_global_harmonization:
+		processed_batch, vocab, was_adopted = global_corpus_harmonization(
+			processed_batch=processed_batch,
+			vocab=vocab,
+			col=col,
+			plurale_tantum=PLURALE_TANTUM,
+			protected_plurals=PROTECTED_PLURALS,
+			min_relative_singleton_drop=2.0,
+			min_attested_merges=10,
+			max_allowed_occurrence_loss=2.0,
+			verbose=verbose,
+		)
 
 	return processed_batch
 

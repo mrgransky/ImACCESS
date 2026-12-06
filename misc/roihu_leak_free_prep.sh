@@ -36,9 +36,11 @@ python -u leak_free_split_and_canonicalize.py \
 	--train_ratio 0.65 \
 	--val_ratio 0.15 \
 	--test_ratio 0.20 \
-	--clip_dup_threshold 0.95 \
-	--dhash_max_hamming 6 \
+	--clip_dup_threshold 0.96 \
+	--dhash_max_hamming 4 \
+	--dhash_clip_verify_cos 0.85 \
 	--max_container_group_size 250 \
+	--max_atomic_group_size 500 \
 	--batch_size 2048 \
 	--num_workers "$SLURM_CPUS_PER_TASK" \
 	--seed 42 \
