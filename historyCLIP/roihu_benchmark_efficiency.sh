@@ -18,7 +18,7 @@ OUT_JSON="${H4_DIR}/outputs/efficiency_benchmark.json"
 
 python -u benchmark_efficiency.py \
 	--architecture "ViT-L/14@336px" \
-	--num_classes 6000 \
+	--num_classes 5710 \
 	--train_bs 16 \
 	--infer_bs 64 \
 	--lora_rank 64 \
