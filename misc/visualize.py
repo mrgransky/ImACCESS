@@ -29,7 +29,7 @@ import matplotlib.ticker as mticker
 from PIL import Image, ImageDraw, ImageFont
 from collections import Counter
 from itertools import combinations # For pairwise label combinations
-from torch.utils.data import DataLoader, Dataset
+# from torch.utils.data import DataLoader, Dataset
 
 from sentence_transformers import SentenceTransformer
 
@@ -3040,7 +3040,7 @@ def plot_taxonomy_radar(
 
 def plot_image_to_texts_separate_horizontal_bars(
 				models: dict,
-				validation_loader: DataLoader,
+				validation_loader: torch.utils.data.DataLoader,
 				preprocess,
 				img_path: str,
 				topk: int,
@@ -3284,7 +3284,7 @@ def plot_image_to_texts_separate_horizontal_bars(
 
 def plot_image_to_texts_stacked_horizontal_bar(
 		models: dict,
-		validation_loader: DataLoader,
+		validation_loader: torch.utils.data.DataLoader,
 		preprocess,
 		img_path: str,
 		topk: int,
@@ -3440,7 +3440,7 @@ def plot_image_to_texts_stacked_horizontal_bar(
 
 def plot_image_to_texts_pretrained(
 		best_pretrained_model: torch.nn.Module,
-		validation_loader: DataLoader,
+		validation_loader: torch.utils.data.DataLoader,
 		preprocess,
 		img_path: str,
 		topk: int,

@@ -1,4 +1,3 @@
-import itertools
 import os
 import sys
 HOME, USER = os.getenv('HOME'), os.getenv('USER')
@@ -921,7 +920,7 @@ def _load_models(
 	model_architecture: str,
 	device: torch.device,
 	dataset_directory: str,
-	validation_loader: DataLoader,
+	validation_loader: torch.utils.data.DataLoader,
 	class_names: List[str],
 	verbose: bool = False,
 ):
