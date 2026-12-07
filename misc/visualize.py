@@ -129,17 +129,17 @@ SEGMENT_SPECS = {
 }
 
 METHOD_STYLE = {
-	"zero_shot":        {"label": "Zero-Shot CLIP",     "color": "#979595",  "ls": "dashdot", "marker": "*"},
-	"probe":            {"label": "Linear Probe",       "color": "#019952FF","ls": "dashdot", "marker": "*"},
-	"full":             {"label": "Full-FT",            "color": "#181717",  "ls": "-",       "marker": "D"},
-	"lora":             {"label": "LoRA",               "color": "#0014C9",  "ls": "-",       "marker": "^"},
-	"rslora":           {"label": "rsLoRA",             "color": "#B1A041",  "ls": "-",       "marker": "^"},
-	"lora_plus":        {"label": "LoRA+",              "color": "#EBA101",  "ls": "-",       "marker": "^"},
-	"dora":             {"label": "DoRA",               "color": "#DA5DBA",  "ls": "-",       "marker": "^"},
-	"vera":             {"label": "VeRA",               "color": "#D53C00",  "ls": "-",       "marker": "^"},
-	"ia3":              {"label": "IA³",                "color": "#998787",  "ls": "-",       "marker": "X"},
-	"clip_adapter_v":   {"label": "CLIP-Adapter-V",     "color": "#0064B6",  "ls": "--",      "marker": "s"},
-	"tip_adapter_f":    {"label": "Tip-Adapter-F",      "color": "#7CCBFF",  "ls": "--",      "marker": "s"},
+	"zero_shot":        {"label": "Zero-Shot CLIP",     "color": "#555555",  "ls": "--",  "marker": "o"},
+	"probe":            {"label": "Linear Probe",       "color": "#009E73",  "ls": "-.",  "marker": "s"},
+	"full":             {"label": "Full-FT",            "color": "#111111",  "ls": "-",   "marker": "D"},
+	"lora":             {"label": "LoRA",               "color": "#0072B2",  "ls": "-",   "marker": "^"},
+	"lora_plus":        {"label": "LoRA+",              "color": "#E69F00",  "ls": "--",  "marker": "v"},
+	"rslora":           {"label": "rsLoRA",             "color": "#CC79A7",  "ls": "-",   "marker": "*"},
+	"dora":             {"label": "DoRA",               "color": "#D55E00",  "ls": "-.",  "marker": "P"},
+	"vera":             {"label": "VeRA",               "color": "#8C564B",  "ls": ":",   "marker": "h"},
+	"ia3":              {"label": "(IA)³",              "color": "#999999",  "ls": ":",   "marker": "X"},
+	"clip_adapter_v":   {"label": "CLIP-Adapter-V",     "color": "#56B4E9",  "ls": "--",  "marker": "p"},
+	"tip_adapter_f":    {"label": "Tip-Adapter-F",      "color": "#7B3294",  "ls": "-.",  "marker": "d"},
 }
 
 TIER_ORDER = list(SEGMENT_SPECS.keys())
@@ -2776,32 +2776,40 @@ def plot_qualitative_retrieval_t2i(
 	return out_fname
 
 def plot_quantitative_retrieval(
-	all_results: Dict[str, Dict],   # strategy → extract_per_k_metrics() output
+	all_results: Dict[str, Dict],   # strategy → extract_per_k_metrics() output (mean)
 	output_dir: str,
 	dataset_name: str,
 	directions: List[str] = ["i2t", "t2i"],
 	tiers: List[str] = ["overall", "head", "rare"],
 	metrics: List[str] = ["mAP", "Recall"],
-	figsize: Tuple[float, float] = (6.5, 5.5),   # single-column IEEE width
-	dpi: int = 200,
+	figsize: Tuple[float, float] = (6.2, 4.8),
+	dpi: int = 300,
+	all_results_std: Optional[Dict[str, Dict]] = None,  # optional strategy → std dict (multi-seed)
+	adaptive_ylim: bool = True,
+	print_summary: bool = True,
 ) -> List[str]:
 		matplotlib.rcParams.update(
 			{
 				"font.family":      "serif",
 				"font.size":        10,
 				"axes.titlesize":   11,
-				"axes.labelsize":   13,
+				"axes.labelsize":   12.5,
 				"xtick.labelsize":  10,
 				"ytick.labelsize":  10,
 				"figure.dpi":       dpi,
+				"pdf.fonttype":     42,
+				"ps.fonttype":      42,
 				"savefig.bbox":     "tight",
-				"savefig.pad_inches": 0.02,
+				"savefig.pad_inches": 0.03,
 			}
 		)
 
 		os.makedirs(output_dir, exist_ok=True)
 		saved_paths = []
-		# print(json.dumps(all_results, indent=4, ensure_ascii=False))
+		# Deterministic legend ordering following METHOD_STYLE
+		ordered_strategies = [s for s in METHOD_STYLE if s in all_results] + [
+			s for s in all_results if s not in METHOD_STYLE
+		]
 
 		for direction in directions:
 			dir_label = direction.upper() # I2T, T2I
@@ -2809,16 +2817,38 @@ def plot_quantitative_retrieval(
 				for metric in metrics:
 					fig, ax = plt.subplots(figsize=figsize)
 					plotted_any = False
-					for strategy, per_k in all_results.items():
+					ymax = 0.0
+					xs_ref = None
+					summary_lines = []
+
+					for strategy in ordered_strategies:
+						per_k = all_results[strategy]
 						tier_data = per_k.get(direction, {}).get(tier, {})
 						metric_data = tier_data.get(metric, {})
 						if not metric_data:
 							continue
-						# Sort by K numerically
 						ks = sorted(metric_data.keys(), key=lambda x: int(x))
-						ys = [metric_data[k] for k in ks]
+						ys = [float(metric_data[k]) for k in ks]
 						xs = [int(k) for k in ks]
-						style = METHOD_STYLE.get(strategy, {"label": strategy, "color": "#b3acac", "ls": ":", "marker": "."})
+						xs_ref = xs
+
+						stds = None
+						if all_results_std and strategy in all_results_std:
+							std_metric_data = (
+								all_results_std[strategy]
+								.get(direction, {})
+								.get(tier, {})
+								.get(metric, {})
+							)
+							if std_metric_data:
+								stds = [float(std_metric_data.get(k, 0.0)) for k in ks]
+
+						style = METHOD_STYLE.get(
+							strategy,
+							{"label": strategy, "color": "#b3acac", "ls": ":", "marker": "."},
+						)
+						ms = 6.2 if style["marker"] == "*" else 4.6
+						zord = 4 if strategy in ("full", "rslora", "dora", "probe", "zero_shot") else 3
 						ax.plot(
 							xs,
 							ys,
@@ -2826,31 +2856,68 @@ def plot_quantitative_retrieval(
 							color=style["color"],
 							linestyle=style["ls"],
 							marker=style["marker"],
-							markersize=2.5,
-							linewidth=1.1,
+							markersize=ms,
+							linewidth=1.7,
+							alpha=0.95,
+							zorder=zord,
 						)
+						if stds is not None and any(s > 0.0 for s in stds):
+							lower = [max(0.0, y - s) for y, s in zip(ys, stds)]
+							upper = [min(1.0, y + s) for y, s in zip(ys, stds)]
+							ax.fill_between(
+								xs,
+								lower,
+								upper,
+								color=style["color"],
+								alpha=0.12,
+								linewidth=0.0,
+								zorder=zord - 1,
+							)
+							ymax = max(ymax, max(upper))
+						else:
+							ymax = max(ymax, max(ys))
+
+						if print_summary and metric == "mAP":
+							summary_lines.append(
+								f"  {strategy:<15}: " + " | ".join(f"@{k}={y:.3f}" for k, y in zip(ks, ys))
+							)
 						plotted_any = True
+
 					if not plotted_any:
 						plt.close(fig)
 						continue
-					tier_label = tier.capitalize()
-					metric_label = "mAP" if metric == "mAP" else "Recall"
 
+					if print_summary and summary_lines:
+						print(f"\n=== {dir_label} {tier.upper()} {metric}@K ===")
+						for line in summary_lines:
+							print(line)
+
+					metric_label = "mAP" if metric == "mAP" else "Recall"
 					ax.set_xlabel("K")
 					ax.set_ylabel(f"{metric_label}@K")
-					# ax.set_title(f"{dir_label} — {tier_label} {metric_label}@K")
+					ax.set_xticks(xs_ref)
+					ax.grid(True, linestyle="--", linewidth=0.5, alpha=0.5)
+					ax.spines["top"].set_visible(False)
+					ax.spines["right"].set_visible(False)
+
+					if adaptive_ylim:
+						y_top = min(1.0, max(0.075, ymax * 1.26))
+						ax.set_ylim(bottom=-0.025 * y_top, top=y_top)
+					else:
+						ax.set_ylim(bottom=-0.01, top=1.0)
+
 					ax.legend(
 						loc="best",
-						ncol=3,
-						fontsize=8.5,
-						frameon=False,
+						ncol=2,
+						fontsize=7.8,
+						frameon=True,
+						framealpha=0.88,
 						fancybox=True,
-						edgecolor='black',
-						facecolor='white',
+						edgecolor="#CCCCCC",
+						facecolor="white",
+						handlelength=2.2,
+						columnspacing=0.9,
 					)
-					ax.set_xticks(xs)
-					ax.grid(True, linestyle="--", linewidth=0.5, alpha=0.65)
-					ax.set_ylim(bottom=-0.01, top=1.0)
 					stem = f"{direction}_{tier}_{metric.lower()}"
 					for ext in ("pdf", "png"):
 						fpath = os.path.join(output_dir, f"quantitative_{stem}.{ext}")

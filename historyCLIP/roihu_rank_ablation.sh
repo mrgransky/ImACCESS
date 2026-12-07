@@ -26,8 +26,7 @@
 # without touching production seed_*_performance.json files.
 #
 # How to run:
-#   H4_DIR=/scratch/project_2004072/ImACCESS/WW_DATASETs/HISTORY_X4/leak_free \
-#     sbatch --array=0-22 historyCLIP/roihu_rank_ablation.sh
+# $ H4_DIR=/scratch/project_2004072/ImACCESS/WW_DATASETs/HISTORY_X4/leak_free sbatch --array=0-22 historyCLIP/roihu_rank_ablation.sh
 ##############################################################################
 
 set -euo pipefail

@@ -2,7 +2,7 @@
 
 #SBATCH --account=project_2009043
 #SBATCH --job-name=bench_eff
-#SBATCH --output=/scratch/project_2004072/ImACCESS/trash/logs/%x_%j.out
+#SBATCH --output=/scratch/project_2004072/ImACCESS/trash/logs/%x.out
 #SBATCH --nodes=1
 #SBATCH --ntasks=1
 #SBATCH --cpus-per-task=8

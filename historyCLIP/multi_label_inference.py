@@ -39,8 +39,10 @@ import label_statistics as stats
 # local:
 # $ python multi_label_inference.py -pth_dir /home/farid/datasets/WW_DATASETs/SMU_1900-01-01_1970-12-31/multimodal_canonical_labels/ -a 'ViT-B/32' -v
 
-# Puhti/Mahti:
+# Roihu:
 # $ python multi_label_inference.py -pth_dir /scratch/project_2004072/ImACCESS/WW_DATASETs/HISTORY_X4/multimodal_canonical_labels -a 'ViT-L/14@336px' -v
+
+# python multi_label_inference.py -pth_dir /scratch/project_2004072/ImACCESS/WW_DATASETs/HISTORY_X4/leak_free/outputs/multimodal_canonical_labels/seed_42 -a 'ViT-L/14@336px' --eval_split test --quantitative_only -v
 
 def get_multi_label_head_torso_tail_samples(
 	metadata_path: str,
@@ -399,45 +401,121 @@ def _load_checkpoint_into_model(
 
 	return model
 
+def _load_multiseed_quantitative_results(
+	dataset_dir: str,
+	column: str,
+	eval_split: str = "test",
+	protocol: str = "standard",
+) -> Tuple[Dict[str, Dict], Dict[str, Dict], List[str]]:
+	"""
+	Aggregate per-K retrieval metrics (mean and sample std) across all available
+	seed_*_{test_}performance.json files in <dataset_dir>/outputs/.
+	"""
+	outputs_dir = os.path.join(dataset_dir, "outputs")
+	if eval_split == "test":
+		pattern = os.path.join(outputs_dir, "seed_*_test_performance.json")
+	else:
+		pattern = os.path.join(outputs_dir, "seed_*_performance.json")
+
+	seed_files = sorted(
+		f for f in glob.glob(pattern)
+		if (eval_split == "test" or not f.endswith("_test_performance.json"))
+	)
+	if not seed_files:
+		return {}, {}, []
+
+	loaded = []
+	for sf in seed_files:
+		with open(sf) as f:
+			loaded.append(json.load(f))
+
+	strategies = []
+	for d in loaded:
+		for st in d.get(column, {}).keys():
+			if st not in strategies:
+				strategies.append(st)
+
+	mean_results: Dict[str, Dict] = {}
+	std_results: Dict[str, Dict] = {}
+	for st in strategies:
+		per_seed_blocks = [
+			d[column][st][protocol]
+			for d in loaded
+			if st in d.get(column, {}) and protocol in d[column][st]
+		]
+		if not per_seed_blocks:
+			continue
+
+		mean_st: Dict[str, Dict] = {}
+		std_st: Dict[str, Dict] = {}
+		for dr in ("i2t", "t2i"):
+			mean_st[dr] = {}
+			std_st[dr] = {}
+			for tier in ("overall", "head", "rare"):
+				mean_st[dr][tier] = {}
+				std_st[dr][tier] = {}
+				for metric in ("mAP", "Recall"):
+					all_ks = sorted(
+						{
+							k
+							for blk in per_seed_blocks
+							for k in blk.get(dr, {}).get(tier, {}).get(metric, {}).keys()
+						},
+						key=lambda x: int(x),
+					)
+					if not all_ks:
+						continue
+					mean_st[dr][tier][metric] = {}
+					std_st[dr][tier][metric] = {}
+					for k in all_ks:
+						vals = [
+							float(blk[dr][tier][metric][k])
+							for blk in per_seed_blocks
+							if k in blk.get(dr, {}).get(tier, {}).get(metric, {})
+						]
+						if vals:
+							mean_st[dr][tier][metric][k] = float(np.mean(vals))
+							std_st[dr][tier][metric][k] = (
+								float(np.std(vals, ddof=1)) if len(vals) > 1 else 0.0
+							)
+		mean_results[st] = mean_st
+		std_results[st] = std_st
+
+	return mean_results, std_results, seed_files
+
 def get_tail_only_samples(
 	metadata_val_path: str,
 	col: str,
 	num_samples: int = 5,
 	seed: int = 42,
+	metadata_train_path: Optional[str] = None,
 ) -> Tuple[List[Dict], List[str]]:
 	"""
-	Sample exclusively from the tail distribution (bottom 20% by frequency).
-	Frequencies are computed from the FULL dataset (train+val) to correctly
-	define head/torso/tail tiers. Image sampling is restricted to the val split.
-	For small datasets where no tail labels appear in val, the threshold is
-	progressively widened until enough val-present rare labels are found.
-
-	Returns:
-		i2t_samples : List of dicts with image_path, all_labels, tail_labels, segment
-		t2i_samples : List of tail label strings present in val
+	Sample exclusively from the tail distribution (bottom 20% by Train-only frequency).
+	Frequencies are computed strictly from the training split (E2 leak-free protocol)
+	when metadata_train_path exists; image/query sampling is restricted to metadata_val_path
+	(typically the held-out test split under E3).
 	"""
 	local_rng = random.Random(seed)
 	print(f"\n>> Getting {num_samples} Tail sample(s) for I2T & T2I")
 
-	# ── Step 1: Compute label frequencies from the FULL dataset ──────────
-	# Using full dataset ensures tier definitions are consistent with training.
-	# Val-only frequencies would undercount rare labels and shift tier boundaries.
-	full_meta_path = metadata_val_path.replace('_val.csv', '.csv')
-	print(f"Computing label frequencies from full dataset: {full_meta_path}")
+	# ── Step 1: Compute label frequencies strictly from TRAIN split (E2) ─
+	if metadata_train_path is None:
+		cand_train = re.sub(r'_(val|test)\.csv$', '_train.csv', metadata_val_path)
+		metadata_train_path = cand_train if os.path.exists(cand_train) else re.sub(r'_(val|test)\.csv$', '.csv', metadata_val_path)
+	print(f"Computing label frequencies strictly from train split: {metadata_train_path}")
 
 	all_labels_full = []
-	for _, row in pd.read_csv(full_meta_path, on_bad_lines='skip', low_memory=False).iterrows():
+	for _, row in pd.read_csv(metadata_train_path, on_bad_lines='skip', low_memory=False).iterrows():
 		try:
 			all_labels_full.extend(ast.literal_eval(row[col]))
 		except Exception:
 			continue
 
 	# sort_values(ascending=True): index 0 = rarest, index -1 = most frequent
-	# iloc[:N] = N rarest labels  (equivalent to head(N) on ascending sort)
-	# iloc[-N:] = N most frequent labels (equivalent to tail(N) on ascending sort)
 	label_counts_full = pd.Series(all_labels_full).value_counts().sort_values(ascending=True)
 	total_labels_full = len(label_counts_full)
-	print(f"Full dataset: {total_labels_full} unique canonical labels")
+	print(f"Train split: {total_labels_full} unique canonical labels")
 
 	# ── Step 2: Build val-split image index ──────────────────────────────
 	# label_to_images maps each canonical label → list of val images containing it.
@@ -598,24 +676,27 @@ def get_tail_only_samples(
 	return i2t_samples, t2i_samples
 
 def get_top_k_strategies(
-	results_json_path: str,
+	results_json_path: Optional[str],
 	top_k: int,
 	distribution: str = "rare", # overall, head, rare
 	metric_key: str = "mAP", # mAP, Recall
 	k_value: int = 10,
 	mode: str = "i2t", # i2t, t2i
+	all_results: Optional[Dict[str, Dict]] = None,
+	pth_dir: Optional[str] = None,
+	preferred_seed: int = 42,
 ) -> Tuple[List[str], List[str]]:
 
 	assert mode in ["i2t", "t2i"], f"Invalid mode: {mode}"
 	assert distribution in ["overall", "head", "rare"], f"Invalid distribution: {distribution}"
 	assert metric_key in ["mAP", "Recall"], f"Invalid metric_key: {metric_key}"
 
-	if not os.path.exists(results_json_path):
-		print(f"WARNING: {results_json_path} not found.")
-		return [], []
-
-	with open(results_json_path) as f:
-		all_results = json.load(f)
+	if all_results is None:
+		if not results_json_path or not os.path.exists(results_json_path):
+			print(f"WARNING: {results_json_path} not found.")
+			return [], []
+		with open(results_json_path) as f:
+			all_results = json.load(f)
 
 	direction = mode.lower()   # "i2t" or "t2i"
 	scores = {}
@@ -632,25 +713,25 @@ def get_top_k_strategies(
 		print(f"  {i+1}. {s:<20} ({metric_key}@{k_value}: {scores[s]:.4f})")
 	print("-" * 60)
 
-	pth_dir = os.path.dirname(results_json_path)
+	if pth_dir is None and results_json_path:
+		pth_dir = os.path.dirname(results_json_path)
 
 	checkpoints = []
+	seed_tag = f"seed_{preferred_seed}"
+	all_pths = sorted(f for f in os.listdir(pth_dir) if f.endswith('.pth')) if pth_dir and os.path.isdir(pth_dir) else []
 	
 	for strategy in sorted_strategies:
-		all_pths = [f for f in os.listdir(pth_dir) if f.endswith('.pth')]
-		valid_match = None
-		
+		matches = []
 		for f in all_pths:
-			# Use existing parser to see what the file ACTUALLY is
 			detected_strategy, _ = _parse_checkpoint_strategy(f)
 			if detected_strategy == strategy:
-				valid_match = f
-				break
-						
+				matches.append(f)
+
+		valid_match = next((f for f in matches if seed_tag in f), matches[0] if matches else None)
 		if valid_match:
 			checkpoints.append(os.path.join(pth_dir, valid_match))
 		else:
-			print(f"WARNING: no checkpoint for '{strategy}'")
+			print(f"WARNING: no checkpoint for '{strategy}' in {pth_dir}")
 	return sorted_strategies, checkpoints
 
 def run_qualitative_retrieval(
@@ -1098,7 +1179,7 @@ def _load_models(
 					# (already computed during training via compute_loss_masks)
 					# Alternative: recompute from train_loader directly
 					train_metadata = pd.read_csv(
-							os.path.join(os.path.dirname(os.path.dirname(checkpoint_path)), "metadata_multi_label_multimodal_train.csv"),
+							os.path.join(dataset_directory, "metadata_multi_label_multimodal_train.csv"),
 							on_bad_lines='skip',
 							low_memory=False,
 					)
@@ -1223,18 +1304,25 @@ def run_inference(
 	inference_dir: str,
 	i2t_topk: int = 3,
 	t2i_topk: int = 1,
+	eval_split: str = "test",
+	quantitative_only: bool = False,
+	seed: int = 42,
+	column: Optional[str] = None,
 	verbose: bool = True,
 ):
 	dataset_name = os.path.basename(dataset_dir)
-	column = os.path.basename(pth_files_directory) # multimodal_canonical_labels, 
+	if not column:
+		base = os.path.basename(pth_files_directory)
+		column = os.path.basename(os.path.dirname(pth_files_directory)) if re.match(r'^seed_\d+$', base) else base
 
 	# list of all available checkpoints in directory of file.pth:
 	available_checkpoints = glob.glob(os.path.join(pth_files_directory, "*.pth"))
-	assert len(available_checkpoints) > 0, f"No checkpoints found in {pth_files_directory}"
+	if not quantitative_only:
+		assert len(available_checkpoints) > 0, f"No checkpoints found in {pth_files_directory}"
 
-	if verbose:
+	if verbose and available_checkpoints:
 		print(f"\n{len(available_checkpoints)} Available checkpoints:")
-		for i, ft_path in enumerate(available_checkpoints):
+		for i, ft_path in enumerate(sorted(available_checkpoints)):
 			print(f"Checkpoint[{i}]: {ft_path}")
 
 	# ['RN50', 'RN101', 'RN50x4', 'RN50x16', 'RN50x64', 'ViT-B/32', 'ViT-B/16', 'ViT-L/14', 'ViT-L/14@336px']
@@ -1245,10 +1333,30 @@ def run_inference(
 
 	####################################### Quantitative Analysis #######################################
 	if verbose:
-		print(f"\nQuantitative Analysis")
+		print(f"\nQuantitative Analysis (eval_split={eval_split})")
 
 	results_json_path = os.path.join(pth_files_directory, f"retrieval_metrics_accumulated.json")
-	if os.path.exists(results_json_path):
+	all_results, all_results_std, seed_files = _load_multiseed_quantitative_results(
+		dataset_dir=dataset_dir,
+		column=column,
+		eval_split=eval_split,
+		protocol="standard",
+	)
+	if all_results:
+		print(
+			f"[MULTI-SEED {eval_split.upper()}] Aggregated {len(all_results)} methods "
+			f"across {len(seed_files)} seed file(s): {[os.path.basename(s) for s in seed_files]}"
+		)
+		viz.plot_quantitative_retrieval(
+			all_results=all_results,
+			all_results_std=all_results_std,
+			output_dir=inference_dir,
+			dataset_name=dataset_name,
+			adaptive_ylim=True,
+			print_summary=True,
+		)
+	elif os.path.exists(results_json_path):
+		print(f"[FALLBACK] Multi-seed {eval_split} JSONs not found; reading {results_json_path}")
 		with open(results_json_path) as f:
 			all_results = json.load(f)
 
@@ -1258,9 +1366,15 @@ def run_inference(
 			all_results=all_results,
 			output_dir=inference_dir,
 			dataset_name=dataset_name,
+			adaptive_ylim=True,
+			print_summary=True,
 		)
 	else:
-		print(f"WARNING: {results_json_path} not found. Skipping plotting...")
+		print(f"WARNING: Neither multi-seed {eval_split} JSONs nor {results_json_path} found. Skipping plotting...")
+
+	if quantitative_only:
+		print(f"[DONE] --quantitative_only enabled; plots saved to {inference_dir}")
+		return
 
 	performance_fpath = os.path.join(dataset_dir, "outputs", "performance.json")
 	if os.path.exists(performance_fpath):
@@ -1302,7 +1416,7 @@ def run_inference(
 
 	####################################### Qualitative Analysis #######################################
 	if verbose:
-		print(f"\nQualitative Analysis")
+		print(f"\nQualitative Analysis (eval_split={eval_split}, seed={seed})")
 	train_loader, validation_loader = get_multi_label_dataloaders(
 		metadata_fpth=metadata_csv,
 		batch_size=batch_size,
@@ -1311,8 +1425,22 @@ def run_inference(
 		col=column,
 	)
 
+	eval_loader = validation_loader
+	eval_csv_path = metadata_csv.replace('.csv', f'_{eval_split}.csv')
+	if (
+		eval_split == "test"
+		and hasattr(validation_loader, "test_loader")
+		and validation_loader.test_loader is not None
+		and os.path.exists(eval_csv_path)
+	):
+		eval_loader = validation_loader.test_loader
+		print(f"[E3] Qualitative retrieval using independent HELD-OUT TEST split: {eval_csv_path}")
+	else:
+		eval_csv_path = metadata_csv.replace('.csv', '_val.csv')
+		print(f"[FALLBACK] Qualitative retrieval using validation split: {eval_csv_path}")
+
 	print_loader_info(loader=train_loader)
-	print_loader_info(loader=validation_loader)
+	print_loader_info(loader=eval_loader)
 
 	customized_preprocess = get_preprocess(
 		dataset_dir=dataset_dir, 
@@ -1320,58 +1448,58 @@ def run_inference(
 	)
 
 	try:
-		class_names = validation_loader.dataset.unique_labels
+		class_names = eval_loader.dataset.unique_labels
 	except AttributeError:
 		try:
-			class_names = validation_loader.dataset.dataset.classes
-		except:
+			class_names = eval_loader.dataset.dataset.classes
+		except Exception:
 			class_names = train_loader.dataset.unique_labels
 	print(f"Number of classes: {len(class_names)}")
 
 	i2t_samples, t2i_samples = get_tail_only_samples(
-		metadata_val_path=metadata_csv.replace('.csv', '_val.csv'),
+		metadata_val_path=eval_csv_path,
+		metadata_train_path=metadata_csv.replace('.csv', '_train.csv'),
 		col=column,
 		num_samples=5,
-		seed=42,
+		seed=seed,
 	)
-
-	# # Build full val image path list for T2I pool
-	# all_val_image_paths = sorted(validation_loader.dataset.data_frame['img_path'].tolist())
-	# print(f"val_image_paths: {type(all_val_image_paths)} {len(all_val_image_paths)} images in total")
-	# print(all_val_image_paths[:10])
 
 	# ── Build image_path → canonical labels lookup for T2I ground truth ──────
 	# actual labels, enabling hit/miss coloring in plot_qualitative_retrieval_t2i.
 	val_image_labels: Dict[str, List[str]] = {}
 	_df_val_meta = pd.read_csv(
-		metadata_csv.replace('.csv', '_val.csv'),
+		eval_csv_path,
 		on_bad_lines='skip',
 		low_memory=False,
 	)
-	print(f"_df_val_meta: {type(_df_val_meta)} {_df_val_meta.shape}")
-	for i, _row in _df_val_meta.iterrows():
-		print(f"{i} {_row['img_path']} {_row[column]}")
+	print(f"_df_eval_meta ({eval_split}): {type(_df_val_meta)} {_df_val_meta.shape}")
+	for _, _row in _df_val_meta.iterrows():
 		try:
 			val_image_labels[_row['img_path']] = sorted(ast.literal_eval(_row[column]))
 		except Exception:
 			continue
-	print(f"val_image_labels: {type(val_image_labels)} {len(val_image_labels)} images indexed")
-	print(dict(itertools.islice(val_image_labels.items(), 10)))
+	print(f"eval_image_labels: {type(val_image_labels)} {len(val_image_labels)} images indexed")
 	del _df_val_meta
 
 	# Separate top-K strategies selection I2T
 	i2t_strategies, i2t_checkpoints = get_top_k_strategies(
-		results_json_path,
+		results_json_path=results_json_path,
+		all_results=all_results if all_results else None,
+		pth_dir=pth_files_directory,
+		preferred_seed=seed,
 		top_k=3,
 		distribution="rare",
-		metric_key="mAP", 
+		metric_key="mAP",
 		k_value=i2t_topk,
 		mode="i2t",
 	)
 
 	# Separate top-K strategies selection T2I
 	t2i_strategies, t2i_checkpoints = get_top_k_strategies(
-		results_json_path, 
+		results_json_path=results_json_path,
+		all_results=all_results if all_results else None,
+		pth_dir=pth_files_directory,
+		preferred_seed=seed,
 		top_k=3,
 		distribution="rare",
 		metric_key="mAP",
@@ -1396,7 +1524,7 @@ def run_inference(
 			model_architecture=model_architecture,
 			device=device,
 			dataset_directory=dataset_dir,
-			validation_loader=validation_loader,
+			validation_loader=eval_loader,
 			class_names=class_names,
 			verbose=verbose,
 		)
@@ -1485,6 +1613,10 @@ def main():
 
 	parser.add_argument('--temperature', '-t', type=float, default=0.07, help='Temperature for evaluation')
 	parser.add_argument('--sampling', '-s', type=str, default="stratified_random", choices=["stratified_random", "kfold_stratified"], help='Sampling method')
+	parser.add_argument('--eval_split', type=str, default="test", choices=["test", "val"], help='Evaluation split for quantitative & qualitative plots (default: test)')
+	parser.add_argument('--quantitative_only', action='store_true', help='Regenerate quantitative mAP@K / Recall@K plots only (CPU-fast, no model loading)')
+	parser.add_argument('--seed', type=int, default=42, help='Seed for qualitative sampling and preferred checkpoint selection')
+	parser.add_argument('--column', type=str, default=None, help='Label column name (auto-detected from -pth_dir if omitted)')
 	parser.add_argument('--verbose', '-v', action='store_true', help='Verbose mode')
 
 	args, unknown = parser.parse_known_args()
@@ -1494,14 +1626,44 @@ def main():
 	print_args_table(args=args, parser=parser)
 	print(args)
 
-	DATASET_DIRECTORY = os.path.dirname(args.pth_files_directory)
-	print(f"DATASET_DIRECTORY: {DATASET_DIRECTORY}")
-	
+	# Auto-detect dataset root (supports both <dataset>/<col> and <dataset>/outputs/<col>/seed_<S>)
 	dataset_type = "multi_label"
-	metadata_csv = os.path.join(DATASET_DIRECTORY, f"metadata_{dataset_type}_multimodal.csv")
+	meta_fname = f"metadata_{dataset_type}_multimodal.csv"
+	DATASET_DIRECTORY = None
+	probe_dir = args.pth_files_directory
+	for _ in range(5):
+		if os.path.exists(os.path.join(probe_dir, meta_fname)):
+			DATASET_DIRECTORY = probe_dir
+			break
+		parent = os.path.dirname(probe_dir)
+		if parent == probe_dir:
+			break
+		probe_dir = parent
+	if DATASET_DIRECTORY is None:
+		DATASET_DIRECTORY = os.path.dirname(args.pth_files_directory)
+
+	# Auto-detect label column (handles .../outputs/<col>/seed_<S> and .../<col>)
+	detected_column = args.column
+	if not detected_column:
+		parts = args.pth_files_directory.split(os.sep)
+		for part in reversed(parts):
+			if part.endswith("_labels"):
+				detected_column = part
+				break
+	if not detected_column:
+		base = os.path.basename(args.pth_files_directory)
+		detected_column = (
+			os.path.basename(os.path.dirname(args.pth_files_directory))
+			if re.match(r'^seed_\d+$', base)
+			else base
+		)
+
+	print(f"DATASET_DIRECTORY: {DATASET_DIRECTORY} | COLUMN: {detected_column}")
+	
+	metadata_csv = os.path.join(DATASET_DIRECTORY, meta_fname)
 	assert os.path.exists(metadata_csv), f"{metadata_csv} not found!"
 
-	INFERENCE_DIRECTORY = os.path.join(args.pth_files_directory, f"inference")
+	INFERENCE_DIRECTORY = os.path.join(args.pth_files_directory, "inference")
 	os.makedirs(INFERENCE_DIRECTORY, exist_ok=True)
 
 	run_inference(
@@ -1515,6 +1677,10 @@ def main():
 		inference_dir=INFERENCE_DIRECTORY,
 		i2t_topk=args.i2t_topk,
 		t2i_topk=args.t2i_topk,
+		eval_split=args.eval_split,
+		quantitative_only=args.quantitative_only,
+		seed=args.seed,
+		column=detected_column,
 		verbose=args.verbose,
 	)
 

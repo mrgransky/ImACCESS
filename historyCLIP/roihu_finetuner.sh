@@ -86,7 +86,6 @@
 # SEED=1  sbatch --job-name=ft_seed_01 --array=0-32 roihu_finetuner.sh
 # SEED=2  sbatch --job-name=ft_seed_02 --array=0-32 roihu_finetuner.sh
 
-
 set -euo pipefail
 user="`whoami`"
 stars=$(printf '%*s' 100 '')
@@ -497,12 +496,10 @@ if [ -n "$ADAPTER_METHOD" ]; then
 	fi
 fi
 
-# ── Baseline: pass zero_shot or probe as the baseline method ─────────────
+# Baseline: pass zero_shot or probe as the baseline method
 [ -n "$BASELINE_METHOD" ] && CMD="$CMD --baseline_method \"$BASELINE_METHOD\""
 
-##############################################################################
 # EXECUTE
-##############################################################################
 eval $CMD
 
 done_txt="$user finished Slurm job: $(date)"
