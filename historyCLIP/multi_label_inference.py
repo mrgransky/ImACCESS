@@ -16,9 +16,11 @@ print(f"sys.path: {sys.path}")
 
 from utils import *
 from historyXN_dataset_loader import (
-	get_multi_label_dataloaders, 
-	get_preprocess
+	get_single_label_dataloaders,
+	get_multi_label_dataloaders,
+	get_preprocess,
 )
+
 
 # from clip directory:
 import clip
@@ -42,7 +44,7 @@ import label_statistics as stats
 # Roihu:
 # $ python multi_label_inference.py -pth_dir /scratch/project_2004072/ImACCESS/WW_DATASETs/HISTORY_X4/multimodal_canonical_labels -a 'ViT-L/14@336px' -v
 
-# python multi_label_inference.py -pth_dir /scratch/project_2004072/ImACCESS/WW_DATASETs/HISTORY_X4/leak_free/outputs/multimodal_canonical_labels/seed_42 -a 'ViT-L/14@336px' --eval_split test --quantitative_only -v
+# $ python multi_label_inference.py -pth_dir /scratch/project_2004072/ImACCESS/WW_DATASETs/HISTORY_X4/leak_free/outputs/multimodal_canonical_labels/seed_42 -a 'ViT-L/14@336px' --eval_split test --quantitative_only -v
 
 def get_multi_label_head_torso_tail_samples(
 	metadata_path: str,

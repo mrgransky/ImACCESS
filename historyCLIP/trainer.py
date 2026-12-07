@@ -17,7 +17,10 @@ from single_label_trainer import *
 from multi_label_trainer import *
 import clip
 
-from historyXN_dataset_loader import get_single_label_dataloaders, get_multi_label_dataloaders
+from historyXN_dataset_loader import (
+	get_single_label_dataloaders, 
+	get_multi_label_dataloaders
+)
 
 # $ python -c "import numpy as np; print(' '.join(map(str, np.logspace(-6, -4, num=10))))"
 
