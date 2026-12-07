@@ -1329,7 +1329,7 @@ def run_inference(
 	# ['RN50', 'RN101', 'RN50x4', 'RN50x16', 'RN50x64', 'ViT-B/32', 'ViT-B/16', 'ViT-L/14', 'ViT-L/14@336px']
 	# print(clip.available_models()) # ViT-[size]/[patch_size][@resolution] or RN[depth]x[width_multiplier]
 	print(f"\n{model_architecture} configuration:")
-	model_config = get_config(architecture=model_architecture)
+	model_config = clip.get_config(architecture=model_architecture)
 	print(json.dumps(model_config, indent=4, ensure_ascii=False))
 
 	####################################### Quantitative Analysis #######################################
