@@ -3,8 +3,7 @@
 Summarize R2-1 Rank Sensitivity Ablation runs into console + LaTeX table rows.
 
 Usage:
-    python misc/summarize_rank_ablation.py \
-        --ablation_dir /scratch/project_2004072/ImACCESS/WW_DATASETs/HISTORY_X4/leak_free/rank_ablation
+	python misc/summarize_rank_ablation.py --ablation_dir /scratch/project_2004072/ImACCESS/WW_DATASETs/HISTORY_X4/leak_free/rank_ablation --split test_standard
 """
 
 import argparse
