@@ -1,39 +1,38 @@
-#!/usr/bin/env python3
 """
 Leak-Free Split & Train-Only Canonicalization Pipeline (JOCCH Revision: E2 + E3)
 ================================================================================
 
 Addresses Editor-in-Chief requirements:
-  E2: Eliminates train -> val/test information leakage in semantic consolidation,
-      vocabulary construction, canonical selection, quality purging, and frequency
-      filtering by fitting ALL corpus-level operations strictly on the Training
-      split and projecting Validation and Test raw per-sample extractions onto
-      the frozen Training canonical ontology.
-  E3: Replaces the 2-way train/val split with a leakage-controlled 3-way
-      Train / Val / Test split (default 65% / 15% / 20%) that blocks:
-        (A) Exact duplicate image paths and SHA-256 file hashes
-        (B) Visual near-duplicates via 64-bit dHash (Hamming <= 6) and
-            mutual-kNN frozen CLIP image embeddings (cosine >= 0.95)
-        (C) Per-archive provenance groups (NARA record-group/box/folder,
-            WWII campaign/event gallery, Europeana collection+title,
-            SMU collection+title)
-        (D) Cross-archive identical descriptive titles
+	E2: Eliminates train -> val/test information leakage in semantic consolidation,
+			vocabulary construction, canonical selection, quality purging, and frequency
+			filtering by fitting ALL corpus-level operations strictly on the Training
+			split and projecting Validation and Test raw per-sample extractions onto
+			the frozen Training canonical ontology.
+	E3: Replaces the 2-way train/val split with a leakage-controlled 3-way
+			Train / Val / Test split (default 65% / 15% / 20%) that blocks:
+				(A) Exact duplicate image paths and SHA-256 file hashes
+				(B) Visual near-duplicates via 64-bit dHash (Hamming <= 6) and
+						mutual-kNN frozen CLIP image embeddings (cosine >= 0.95)
+				(C) Per-archive provenance groups (NARA record-group/box/folder,
+						WWII campaign/event gallery, Europeana collection+title,
+						SMU collection+title)
+				(D) Cross-archive identical descriptive titles
 
 Preserves all existing files in HISTORY_X4/ untouched by writing outputs to a
 dedicated output directory (default: <dataset_dir>/leak_free).
 
 Usage (Roihu):
-    python -u misc/leak_free_split_and_canonicalize.py \
-        --csv_file /scratch/project_2004072/ImACCESS/WW_DATASETs/HISTORY_X4/metadata_multi_label.csv \
-        --out_dir  /scratch/project_2004072/ImACCESS/WW_DATASETs/HISTORY_X4/leak_free \
-        --embedding_model_id Qwen/Qwen3-VL-Embedding-8B \
-        --clip_architecture ViT-L/14@336px \
-        --intra_similarity 0.79 \
-        --min_consolidation 6.0 \
-        --max_consolidation 10.0 \
-        --min_train_freq 4 \
-        --oov_proj_threshold 0.75 \
-        --verbose
+		python -u misc/leak_free_split_and_canonicalize.py \
+				--csv_file /scratch/project_2004072/ImACCESS/WW_DATASETs/HISTORY_X4/metadata_multi_label.csv \
+				--out_dir  /scratch/project_2004072/ImACCESS/WW_DATASETs/HISTORY_X4/leak_free \
+				--embedding_model_id Qwen/Qwen3-VL-Embedding-8B \
+				--clip_architecture ViT-L/14@336px \
+				--intra_similarity 0.79 \
+				--min_consolidation 6.0 \
+				--max_consolidation 10.0 \
+				--min_train_freq 4 \
+				--oov_proj_threshold 0.75 \
+				--verbose
 """
 
 import argparse
@@ -142,7 +141,6 @@ def parse_label_list(val: Any) -> List[str]:
 			return []
 	return []
 
-
 def normalize_title(title: Any) -> str:
 	if title is None or (isinstance(title, float) and math.isnan(title)):
 		return ""
@@ -150,7 +148,6 @@ def normalize_title(title: Any) -> str:
 	s = _NON_ALNUM_RE.sub(" ", s)
 	s = _WHITESPACE_RE.sub(" ", s).strip()
 	return s
-
 
 def is_descriptive_title(norm_title: str, min_chars: int = 20, min_tokens: int = 3) -> bool:
 	if not norm_title or norm_title in _GENERIC_TITLES:
@@ -161,14 +158,13 @@ def is_descriptive_title(norm_title: str, min_chars: int = 20, min_tokens: int =
 		return False
 	return True
 
-
 def extract_archival_provenance_keys(row: pd.Series) -> Tuple[Optional[str], Optional[str]]:
 	"""
 	Extract (container_key, title_key) using each repository's native archival hierarchy.
-	  - NARA: stillpix/<record_group>/<series_or_box>/<folder_or_installment> from img_url
-	  - WWII Photos: gallery/<country>/<theater>/<campaign_event> from doc_url
-	  - Europeana: collection ID from doc_id (/282/gab3755 -> 282) + title
-	  - SMU: collection code from doc_url (.../collection/jhv/id/22 -> jhv) + title
+		- NARA: stillpix/<record_group>/<series_or_box>/<folder_or_installment> from img_url
+		- WWII Photos: gallery/<country>/<theater>/<campaign_event> from doc_url
+		- Europeana: collection ID from doc_id (/282/gab3755 -> 282) + title
+		- SMU: collection code from doc_url (.../collection/jhv/id/22 -> jhv) + title
 	"""
 	ds = str(row.get("dataset", "") or "").upper()
 	doc_url = str(row.get("doc_url", "") or "")
@@ -211,7 +207,6 @@ def extract_archival_provenance_keys(row: pd.Series) -> Tuple[Optional[str], Opt
 			title_key = f"SMU_COLL_TITLE::{coll}::{norm_t}"
 
 	return container_key, title_key
-
 
 # =============================================================================
 # Visual Hashing (SHA-256 + 64-bit dHash) & Frozen CLIP Near-Duplicate Graph
@@ -567,13 +562,13 @@ def build_leakage_control_groups(
 
 	Anti-percolation safeguards prevent false transitive chaining into giant
 	connected components:
-	  1. Exact signals (img_path, SHA-256, and CLIP cos >= 0.985) ALWAYS merge.
-	  2. dHash near-duplicate candidates (low-entropy hashes excluded) are
-	     cross-verified against frozen CLIP embeddings (cos >= dhash_clip_verify_cos)
-	     when available, eliminating false-positive B&W scan/border bridges.
-	  3. Heuristic edges (dHash, CLIP < 0.985, archival containers, titles) are
-	     merged strongest-first with a component-size ceiling (max_atomic_group_size)
-	     so unrelated containers never transitively percolate into mega-components.
+		1. Exact signals (img_path, SHA-256, and CLIP cos >= 0.985) ALWAYS merge.
+		2. dHash near-duplicate candidates (low-entropy hashes excluded) are
+			 cross-verified against frozen CLIP embeddings (cos >= dhash_clip_verify_cos)
+			 when available, eliminating false-positive B&W scan/border bridges.
+		3. Heuristic edges (dHash, CLIP < 0.985, archival containers, titles) are
+			 merged strongest-first with a component-size ceiling (max_atomic_group_size)
+			 so unrelated containers never transitively percolate into mega-components.
 	"""
 	n = len(df)
 	uf = UnionFind(n)
@@ -834,13 +829,13 @@ def group_aware_multilabel_stratified_split(
 	Group-aware multi-label + archive stratified 3-way split (Train / Val / Test).
 	Treats every connected component in `group_ids` as an indivisible atomic unit,
 	preserving:
-	  1. Exact split ratios (65 / 15 / 20),
-	  2. Per-archive proportions across NARA, WWII, Europeana, SMU,
-	  3. Multi-label concept distribution across rare and head raw labels.
+		1. Exact split ratios (65 / 15 / 20),
+		2. Per-archive proportions across NARA, WWII, Europeana, SMU,
+		3. Multi-label concept distribution across rare and head raw labels.
 
 	Returns:
-	  split_names: np.ndarray of shape (N,) with values in {'train', 'val', 'test'}
-	  split_audit: dict of split balance & zero-leakage checks
+		split_names: np.ndarray of shape (N,) with values in {'train', 'val', 'test'}
+		split_audit: dict of split balance & zero-leakage checks
 	"""
 	assert abs((train_ratio + val_ratio + test_ratio) - 1.0) < 1e-6
 	rng = np.random.RandomState(seed)
@@ -1013,17 +1008,17 @@ def fit_train_and_project_heldout(
 ) -> Tuple[List[List[str]], List[List[str]], List[List[str]], Dict[str, Any]]:
 	"""
 	Strictly leak-free E2 canonicalization:
-	  1. Fit clustering, canonical naming, singleton merging, and quality purging
-	     EXCLUSIVELY on `train_raw`.
-	  2. Filter rare canonical concepts EXCLUSIVELY using `train_raw` frequencies
-	     (`count_train >= min_train_freq`).
-	  3. Compute frozen L2-normalized cluster centroids for each retained Train
-	     canonical concept from Train member embeddings (encoded with frozen
-	     `embedding_model_id`).
-	  4. Project `val_raw` and `test_raw` onto the frozen Train ontology:
-	       - Exact or case-insensitive match in Train `canonical_map` (if retained),
-	       - Else nearest Train cluster centroid if cosine >= `oov_proj_threshold`,
-	       - Else dropped as OOV (never expands vocabulary!).
+		1. Fit clustering, canonical naming, singleton merging, and quality purging
+			 EXCLUSIVELY on `train_raw`.
+		2. Filter rare canonical concepts EXCLUSIVELY using `train_raw` frequencies
+			 (`count_train >= min_train_freq`).
+		3. Compute frozen L2-normalized cluster centroids for each retained Train
+			 canonical concept from Train member embeddings (encoded with frozen
+			 `embedding_model_id`).
+		4. Project `val_raw` and `test_raw` onto the frozen Train ontology:
+				 - Exact or case-insensitive match in Train `canonical_map` (if retained),
+				 - Else nearest Train cluster centroid if cosine >= `oov_proj_threshold`,
+				 - Else dropped as OOV (never expands vocabulary!).
 	"""
 	t0 = time.time()
 	if verbose:

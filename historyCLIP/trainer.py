@@ -392,11 +392,14 @@ def main():
 			if (torch.cuda.is_available() and args.device.type == "cuda")
 			else 0.0
 		)
-		print(f"[EFFICIENCY] strategy={strategy_name} | wall_sec={run_elapsed_sec}s | peak_vram_alloc={peak_vram_gb:.3f} GiB | peak_vram_reserved={peak_vram_reserved_gb:.3f} GiB")
+		print(
+			f"[EFFICIENCY] strategy={strategy_name} "
+			f"| wall_sec={run_elapsed_sec}s "
+			f"| peak_vram_alloc={peak_vram_gb:.3f} GiB "
+			f"| peak_vram_reserved={peak_vram_reserved_gb:.3f} GiB"
+		)
 
-		# ---------------------------------------------------------
 		# Collect Strategy-Specific Hyperparameters + Efficiency Telemetry (R2-2)
-		# ---------------------------------------------------------
 		strategy_hyperparams = {
 			"learning_rate": args.learning_rate,
 			"weight_decay": args.weight_decay,

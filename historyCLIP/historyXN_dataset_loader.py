@@ -292,7 +292,7 @@ def get_multi_label_datasets(metadata_fpth: str, col:str):
 			low_memory=False,
 		)
 
-	# E2 Leak-Free Fix: build label vocabulary STRICTLY from df_train (never val/test/full CSV)
+	# Leak-Free: build label vocabulary STRICTLY from df_train (never val/test/full CSV)
 	all_labels = set()
 	for labels_str in df_train[col]:
 		try:

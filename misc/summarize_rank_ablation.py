@@ -1,16 +1,14 @@
-#!/usr/bin/env python3
 """
 Summarize R2-1 Rank Sensitivity Ablation runs into console + LaTeX table rows.
 
 Usage:
-	python misc/summarize_rank_ablation.py --ablation_dir /scratch/project_2004072/ImACCESS/WW_DATASETs/HISTORY_X4/leak_free/rank_ablation --split test_standard
+	python summarize_rank_ablation.py --ablation_dir /scratch/project_2004072/ImACCESS/WW_DATASETs/HISTORY_X4/leak_free/rank_ablation --split test_standard
 """
 
 import argparse
 import glob
 import json
 import os
-
 
 def get_m(block, direction, subset, k="10"):
 	if not block:
@@ -19,7 +17,6 @@ def get_m(block, direction, subset, k="10"):
 		return float(block[direction][subset]["mAP"][str(k)])
 	except (KeyError, TypeError):
 		return None
-
 
 def main():
 	parser = argparse.ArgumentParser(description="Summarize R2-1 rank ablation results")
@@ -77,7 +74,6 @@ def main():
 			f"{fmt(r['t2i_ov'])} & {fmt(r['t2i_hd'])} & {fmt(r['t2i_tl'])} & "
 			f"{r['wall_min']:.1f} & {r['vram_gib']:.2f} \\\\"
 		)
-
 
 if __name__ == "__main__":
 	main()

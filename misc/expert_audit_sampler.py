@@ -1,4 +1,3 @@
-#!/usr/bin/env python3
 """
 Expert Pseudo-Label Quality Audit Sampler & 2-Stage Blind Offline UI (JOCCH E1)
 ================================================================================
@@ -8,30 +7,38 @@ stratified across all 4 historical archives (NARA, WWII, Europeana, SMU) and
 label frequency tiers (Head / Body / Tail).
 
 Implements a strict 2-STAGE BLIND PROTOCOL to eliminate anchoring bias on Recall:
-  - STAGE 1 (BLIND): Shows ONLY the image + original archival title & description.
-    Raw LLM/VLM and canonical labels are HIDDEN. The expert independently lists
-    salient visual/archival concepts and clicks "Lock Blind Concepts & Reveal".
-  - STAGE 2 (VERIFICATION): Once Stage 1 is locked (read-only), the canonical
-    pseudo-labels and raw LLM/VLM extractions are revealed. The expert:
-      (a) Judges each canonical label for Precision + 5-class error taxonomy, and
-      (b) Marks each of their locked Stage-1 concepts as "Covered" vs. "Missed (FN)"
-          against the revealed canonical label set.
+	- STAGE 1 (BLIND): Shows ONLY the image + original archival title & description.
+		Raw LLM/VLM and canonical labels are HIDDEN. The expert independently lists
+		salient visual/archival concepts and clicks "Lock Blind Concepts & Reveal".
+	- STAGE 2 (VERIFICATION): Once Stage 1 is locked (read-only), the canonical
+		pseudo-labels and raw LLM/VLM extractions are revealed. The expert:
+			(a) Judges each canonical label for Precision + 5-class error taxonomy, and
+			(b) Marks each of their locked Stage-1 concepts as "Covered" vs. "Missed (FN)"
+					against the revealed canonical label set.
 
 Outputs inside `--out_dir`:
-  - images/H4_001.jpg ...     (resized thumbnails, ~15 MB total for 200 images)
-  - annotate.html             (zero-server offline browser UI with localStorage
-                               auto-save and 1-click JSON/CSV export)
-  - annotator_template.csv    (spreadsheet fallback)
-  - sample_manifest.json      (full provenance, tier, and source attribution)
+	- images/H4_001.jpg ...     (resized thumbnails, ~15 MB total for 200 images)
+	- annotate.html             (zero-server offline browser UI with localStorage
+															 auto-save and 1-click JSON/CSV export)
+	- annotator_template.csv    (spreadsheet fallback)
+	- sample_manifest.json      (full provenance, tier, and source attribution)
 
 Usage (Roihu):
-    python misc/expert_audit_sampler.py \
-        --csv_file  /scratch/project_2004072/ImACCESS/WW_DATASETs/HISTORY_X4/leak_free/metadata_multi_label_multimodal_test.csv \
-        --train_csv /scratch/project_2004072/ImACCESS/WW_DATASETs/HISTORY_X4/leak_free/metadata_multi_label_multimodal_train.csv \
-        --out_dir   /scratch/project_2004072/ImACCESS/WW_DATASETs/HISTORY_X4/leak_free/expert_audit_pack \
-        --n_samples 200 \
-        --seed 42
+	# Remove old pack cleanly
+	rm -rfv /scratch/project_2004072/ImACCESS/WW_DATASETs/HISTORY_X4/leak_free/expert_audit_pack*
+
+	# Build/Rebuild fresh 200-image pack (identical deterministic sample with --seed 42)
+	python misc/expert_audit_sampler.py \
+		--csv_file  /scratch/project_2004072/ImACCESS/WW_DATASETs/HISTORY_X4/leak_free/metadata_multi_label_multimodal_test.csv \
+		--train_csv /scratch/project_2004072/ImACCESS/WW_DATASETs/HISTORY_X4/leak_free/metadata_multi_label_multimodal_train.csv \
+		--out_dir   /scratch/project_2004072/ImACCESS/WW_DATASETs/HISTORY_X4/leak_free/expert_audit_pack \
+		--n_samples 200 \
+		--seed 42
+	
+	# # 3) Repack tarball
+	# tar -czf "$H4_LF/expert_audit_pack.tar.gz" -C "$H4_LF" expert_audit_pack
 """
+
 
 import argparse
 import ast
@@ -190,130 +197,157 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
 <title>HISTORY-X4 2-Stage Blind Expert Pseudo-Label Audit (JOCCH E1)</title>
 <style>
-  :root { --bg: #0f172a; --card: #1e293b; --muted: #94a3b8; --text: #f1f5f9; --accent: #38bdf8; --ok: #22c55e; --err: #ef4444; --warn: #f59e0b; }
-  * { box-sizing: border-box; font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif; }
-  body { margin: 0; background: var(--bg); color: var(--text); }
-  header { position: sticky; top: 0; z-index: 10; background: #020617; border-bottom: 1px solid #334155; padding: 12px 20px; display: flex; flex-wrap: wrap; gap: 12px; align-items: center; justify-content: space-between; }
-  .brand { font-weight: 700; font-size: 16px; color: var(--accent); }
-  .controls { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
-  input[type="text"], textarea, select { background: #0f172a; color: var(--text); border: 1px solid #475569; border-radius: 6px; padding: 7px 10px; font-size: 13px; }
-  button { background: #334155; color: var(--text); border: 1px solid #475569; border-radius: 6px; padding: 7px 12px; cursor: pointer; font-size: 13px; font-weight: 600; }
-  button:hover { background: #475569; }
-  button.primary { background: #0284c7; border-color: #0ea5e9; }
-  button.primary:hover { background: #0369a1; }
-  button.lockbtn { background: #7c3aed; border-color: #a78bfa; width: 100%; margin-top: 10px; padding: 10px; font-size: 14px; }
-  button.lockbtn:hover { background: #6d28d9; }
-  main { max-width: 1260px; margin: 18px auto; padding: 0 16px 60px; display: grid; grid-template-columns: 1.05fr 1fr; gap: 18px; }
-  @media (max-width: 900px) { main { grid-template-columns: 1fr; } }
-  .panel { background: var(--card); border: 1px solid #334155; border-radius: 10px; padding: 16px; }
-  .img-wrap { text-align: center; background: #020617; border-radius: 8px; padding: 8px; min-height: 360px; display: flex; align-items: center; justify-content: center; }
-  .img-wrap img { max-width: 100%; max-height: 540px; border-radius: 4px; object-fit: contain; }
-  .meta { margin-top: 12px; font-size: 13px; line-height: 1.5; color: #cbd5e1; }
-  .meta b { color: var(--text); }
-  .badge { display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 11px; font-weight: 700; background: #334155; color: #e2e8f0; margin-right: 6px; }
-  .badge.tail { background: #7c2d12; color: #fed7aa; }
-  .badge.body { background: #1e3a8a; color: #bfdbfe; }
-  .badge.head { background: #14532d; color: #bbf7d0; }
-  .badge.stage1 { background: #4c1d95; color: #ddd6fe; }
-  .badge.stage2 { background: #065f46; color: #a7f3d0; }
-  .stage-box { background: #0f172a; border: 1px solid #475569; border-radius: 8px; padding: 12px; margin-bottom: 14px; }
-  .lbl-row { background: #0f172a; border: 1px solid #334155; border-radius: 8px; padding: 10px 12px; margin-bottom: 10px; }
-  .lbl-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; gap: 8px; }
-  .lbl-name { font-size: 15px; font-weight: 700; color: #f8fafc; }
-  .verdict-group { display: flex; flex-wrap: wrap; gap: 6px; }
-  .vbtn { padding: 5px 9px; font-size: 12px; border-radius: 6px; border: 1px solid #475569; background: #1e293b; color: #cbd5e1; cursor: pointer; }
-  .vbtn.active-correct { background: #166534; border-color: #22c55e; color: #fff; }
-  .vbtn.active-err { background: #991b1b; border-color: #ef4444; color: #fff; }
-  .vbtn.active-info { background: #1d4ed8; border-color: #60a5fa; color: #fff; }
-  .progress { font-size: 13px; color: var(--muted); }
-  .rubric { font-size: 12px; color: var(--muted); margin-top: 12px; line-height: 1.5; background: #0f172a; padding: 10px; border-radius: 8px; border: 1px solid #334155; }
-  .hidden { display: none; }
+	:root { --bg: #0f172a; --card: #1e293b; --muted: #94a3b8; --text: #f1f5f9; --accent: #38bdf8; --ok: #22c55e; --err: #ef4444; --warn: #f59e0b; }
+	* { box-sizing: border-box; font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif; }
+	body { margin: 0; background: var(--bg); color: var(--text); }
+	header { position: sticky; top: 0; z-index: 10; background: #020617; border-bottom: 1px solid #334155; padding: 12px 20px; display: flex; flex-wrap: wrap; gap: 12px; align-items: center; justify-content: space-between; }
+	.brand { font-weight: 700; font-size: 16px; color: var(--accent); }
+	.controls { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+	input[type="text"], textarea, select { background: #0f172a; color: var(--text); border: 1px solid #475569; border-radius: 6px; padding: 7px 10px; font-size: 13px; }
+	button { background: #334155; color: var(--text); border: 1px solid #475569; border-radius: 6px; padding: 7px 12px; cursor: pointer; font-size: 13px; font-weight: 600; }
+	button:hover { background: #475569; }
+	button.primary { background: #0284c7; border-color: #0ea5e9; }
+	button.primary:hover { background: #0369a1; }
+	button.lockbtn { background: #7c3aed; border-color: #a78bfa; width: 100%; margin-top: 10px; padding: 10px; font-size: 14px; }
+	button.lockbtn:hover { background: #6d28d9; }
+	main { max-width: 1260px; margin: 18px auto; padding: 0 16px 60px; display: grid; grid-template-columns: 1.05fr 1fr; gap: 18px; }
+	@media (max-width: 900px) { main { grid-template-columns: 1fr; } }
+	.panel { background: var(--card); border: 1px solid #334155; border-radius: 10px; padding: 16px; }
+	.img-wrap { text-align: center; background: #020617; border-radius: 8px; padding: 8px; min-height: 360px; display: flex; align-items: center; justify-content: center; }
+	.img-wrap img { max-width: 100%; max-height: 540px; border-radius: 4px; object-fit: contain; }
+	.meta { margin-top: 12px; font-size: 13px; line-height: 1.5; color: #cbd5e1; }
+	.meta b { color: var(--text); }
+	.badge { display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 11px; font-weight: 700; background: #334155; color: #e2e8f0; margin-right: 6px; }
+	.badge.tail { background: #7c2d12; color: #fed7aa; }
+	.badge.body { background: #1e3a8a; color: #bfdbfe; }
+	.badge.head { background: #14532d; color: #bbf7d0; }
+	.badge.stage1 { background: #4c1d95; color: #ddd6fe; }
+	.badge.stage2 { background: #065f46; color: #a7f3d0; }
+	.stage-box { background: #0f172a; border: 1px solid #475569; border-radius: 8px; padding: 12px; margin-bottom: 14px; }
+	.lbl-row { background: #0f172a; border: 1px solid #334155; border-radius: 8px; padding: 10px 12px; margin-bottom: 10px; }
+	.lbl-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; gap: 8px; }
+	.lbl-name { font-size: 15px; font-weight: 700; color: #f8fafc; }
+	.verdict-group { display: flex; flex-wrap: wrap; gap: 6px; }
+	.vbtn { padding: 6px 10px; font-size: 12px; border-radius: 6px; border: 1px solid #475569; background: #1e293b; color: #cbd5e1; cursor: pointer; transition: all 0.1s ease; }
+	.vbtn:hover { border-color: #94a3b8; color: #fff; }
+	.vbtn.active-correct { background: #166534; border-color: #22c55e; color: #fff; box-shadow: 0 0 0 1px #22c55e; }
+	.vbtn.active-err { background: #991b1b; border-color: #ef4444; color: #fff; box-shadow: 0 0 0 1px #ef4444; }
+	.vbtn.active-info { background: #1d4ed8; border-color: #60a5fa; color: #fff; }
+	.lbl-row.unrated { border-left: 3px solid #f59e0b; }
+	.lbl-row.rated-ok { border-left: 3px solid #22c55e; }
+	.lbl-row.rated-err { border-left: 3px solid #ef4444; }
+	.guide-box { background: #0c1a2e; border: 1px solid #1e40af; border-radius: 8px; padding: 10px 12px; margin-bottom: 12px; font-size: 12.5px; line-height: 1.5; color: #dbeafe; }
+	.next-done-btn { width: 100%; margin-top: 12px; padding: 11px; font-size: 14px; border-radius: 8px; font-weight: 700; }
+	.next-done-btn.ready { background: #15803d; border-color: #22c55e; color: #fff; }
+	.next-done-btn.ready:hover { background: #166534; }
+	.next-done-btn.incomplete { background: #334155; border-color: #64748b; color: #cbd5e1; }
+	.small-link { background: transparent; border: 1px solid #475569; color: #94a3b8; font-size: 11px; padding: 3px 8px; }
+	.small-link:hover { color: #fff; border-color: #94a3b8; background: #1e293b; }
+	.progress { font-size: 13px; color: var(--muted); }
+	.rubric { font-size: 12px; color: var(--muted); margin-top: 12px; line-height: 1.5; background: #0f172a; padding: 10px; border-radius: 8px; border: 1px solid #334155; }
+	.hidden { display: none; }
 </style>
 </head>
 <body>
 <header>
-  <div>
-    <div class="brand">HISTORY-X4 2-Stage Blind Expert Audit (JOCCH E1)</div>
-    <div class="progress" id="progressText">Loading...</div>
-  </div>
-  <div class="controls">
-    <label style="font-size:13px;">Annotator ID: <input type="text" id="annotatorId" placeholder="e.g. farid / elina / sanna" style="width:160px;" /></label>
-    <button onclick="prevItem()">&larr; Prev</button>
-    <select id="jumpSelect" onchange="jumpTo(this.value)"></select>
-    <button onclick="nextItem()">Next &rarr;</button>
-    <button class="primary" onclick="exportJSON()">Export JSON</button>
-    <button onclick="exportCSV()">Export CSV</button>
-  </div>
+	<div>
+		<div class="brand">HISTORY-X4 2-Stage Blind Expert Audit (JOCCH E1)</div>
+		<div class="progress" id="progressText">Loading...</div>
+	</div>
+	<div class="controls">
+		<label style="font-size:13px;">Annotator ID: <input type="text" id="annotatorId" placeholder="e.g. farid / elina / sanna" style="width:160px;" /></label>
+		<button onclick="prevItem()">&larr; Prev</button>
+		<select id="jumpSelect" onchange="jumpTo(this.value)"></select>
+		<button onclick="nextItem()">Next &rarr;</button>
+		<button class="primary" onclick="exportJSON()">Export JSON</button>
+		<button onclick="exportCSV()">Export CSV</button>
+	</div>
 </header>
 
 <main>
-  <section class="panel">
-    <div class="img-wrap"><img id="sampleImg" src="" alt="Historical sample" /></div>
-    <div class="meta" id="metaBox"></div>
-  </section>
+	<section class="panel">
+		<div class="img-wrap"><img id="sampleImg" src="" alt="Historical sample" /></div>
+		<div class="meta" id="metaBox"></div>
+	</section>
 
-  <section class="panel">
-    <!-- STAGE 1: BLIND ELICITATION -->
-    <div class="stage-box" id="stage1Box">
-      <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:6px;">
-        <span style="font-weight:700; font-size:14px;">Stage 1: Independent Blind Concept Elicitation</span>
-        <span class="badge stage1" id="stage1Badge">BLIND (Labels Hidden)</span>
-      </div>
-      <div style="font-size:12px; color:#94a3b8; margin-bottom:8px;">
-        Before seeing any model-generated labels, list the 2–6 most salient, reusable visual/archival concepts
-        (objects, scenes, occupations, vehicles, infrastructure) supported by the image and metadata, separated by commas.
-      </div>
-      <textarea id="blindInput" style="width:100%; min-height:66px;" placeholder="e.g. dump truck, construction site, mud, road construction" oninput="saveBlindDraft()"></textarea>
-      <button type="button" class="lockbtn" id="lockBtn" onclick="lockAndReveal()">
-        Lock Blind Concepts &amp; Reveal Pseudo-Labels &rarr;
-      </button>
-    </div>
+	<section class="panel">
+		<!-- STAGE 1: BLIND ELICITATION -->
+		<div class="stage-box" id="stage1Box">
+			<div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:6px; gap:8px;">
+				<span style="font-weight:700; font-size:14px;">Stage 1: Independent Blind Concept Elicitation</span>
+				<span style="display:flex; align-items:center; gap:6px;">
+					<span class="badge stage1" id="stage1Badge">BLIND (Labels Hidden)</span>
+					<button type="button" class="small-link hidden" id="unlockBtn" onclick="unlockStage1()">Edit</button>
+				</span>
+			</div>
+			<div style="font-size:12px; color:#94a3b8; margin-bottom:8px;">
+				Before seeing any model-generated labels, list the 2–6 most salient, reusable visual/archival concepts
+				(objects, scenes, occupations, vehicles, infrastructure) supported by the image and metadata, separated by commas.
+			</div>
+			<textarea id="blindInput" style="width:100%; min-height:66px;" placeholder="e.g. dump truck, construction site, mud, road construction" oninput="saveBlindDraft()"></textarea>
+			<button type="button" class="lockbtn" id="lockBtn" onclick="lockAndReveal()">
+				Lock Blind Concepts &amp; Reveal Pseudo-Labels &rarr;
+			</button>
+		</div>
 
-    <!-- STAGE 2: REVEALED PSEUDO-LABELS + BLIND RECALL MATCHING -->
-    <div id="stage2Box" class="hidden">
-      <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px;">
-        <h3 style="margin:0; font-size:15px;">Stage 2A: Judge Canonical Pseudo-Labels (Precision &amp; Error Taxonomy)</h3>
-        <span class="badge stage2">REVEALED</span>
-      </div>
-      <div id="rawProvBox" style="font-size:12px; color:#94a3b8; margin-bottom:10px; background:#0f172a; padding:8px; border-radius:6px; border:1px solid #334155;"></div>
-      <div id="labelsBox"></div>
+		<!-- STAGE 2: REVEALED PSEUDO-LABELS + BLIND RECALL MATCHING -->
+		<div id="stage2Box" class="hidden">
+			<div class="guide-box">
+				<b>What to do in Stage 2 (2 quick steps):</b><br/>
+				<b>Step 2A (Precision):</b> For each model label below, click <b>✓ Correct</b> <i>or</i> click <b>1 error reason</b>. (Yellow left bar = still unrated; green/red = rated. <i>Img/Meta/Both</i> is optional.)<br/>
+				<b>Step 2B (Recall):</b> For each concept you typed in Stage 1, click <b>✓ Covered</b> if any model label above conveys the same meaning (synonyms count!), or <b>✗ Missed (FN)</b> if the model missed it.
+			</div>
 
-      <h3 style="margin:14px 0 8px; font-size:15px;">Stage 2B: Match Your Locked Blind Concepts (Unanchored Recall)</h3>
-      <div style="font-size:12px; color:#94a3b8; margin-bottom:8px;">
-        For each concept you independently listed in Stage 1, mark whether it is semantically <b>Covered</b> by the revealed canonical labels or <b>Missed (FN)</b>.
-      </div>
-      <div id="blindMatchBox"></div>
+			<div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px; gap:8px; flex-wrap:wrap;">
+				<h3 style="margin:0; font-size:15px;">Step 2A: Rate Model Canonical Labels</h3>
+				<span style="display:flex; align-items:center; gap:6px;">
+					<button type="button" class="small-link" onclick="markRemainingCorrect()">✓ Mark Unrated as Correct</button>
+					<span class="badge stage2" id="stage2StatusBadge">REVEALED</span>
+				</span>
+			</div>
+			<div id="rawProvBox" style="font-size:12px; color:#94a3b8; margin-bottom:10px; background:#0f172a; padding:8px; border-radius:6px; border:1px solid #334155;"></div>
+			<div id="labelsBox"></div>
 
-      <div style="margin-top:10px;">
-        <label style="font-size:12px; color:#94a3b8;">Optional notes:</label>
-        <input type="text" id="notesInput" style="width:100%; margin-top:4px;" placeholder="Brief note on ambiguous image, metadata, or synonym match" oninput="saveNotes()" />
-      </div>
-    </div>
+			<h3 style="margin:14px 0 6px; font-size:15px;">Step 2B: Were Your Stage 1 Concepts Covered?</h3>
+			<div style="font-size:12px; color:#94a3b8; margin-bottom:8px;">
+				Exact matches are auto-marked <b>Covered</b> (you can override). Mark each remaining Stage 1 concept as <b>Covered</b> (same meaning as a label above) or <b>Missed (FN)</b>.
+			</div>
+			<div id="blindMatchBox"></div>
 
-    <div class="rubric">
-      <b>Verdict Definitions (aligned with Section 3.2.3 Error Taxonomy):</b><br/>
-      • <b>Correct</b>: Concept accurately describes a visible entity/scene OR a concrete visually grounded concept unambiguously supported by metadata. (Optionally tag evidence: <i>Img / Meta / Both</i>.)<br/>
-      • <b>Granularity Mismatch</b>: Label is overly broad or overly narrow relative to the image/metadata (e.g., parent term loses key specificity or raw term was over-generalized).<br/>
-      • <b>Metonymic Drift</b>: Caption describes an abstract event/topic rather than the depicted scene, so the extracted concept is topically related to metadata but visually absent.<br/>
-      • <b>Canonicalization Overreach</b>: Raw extracted term was valid, but agglomerative clustering merged two distinct concepts into a mismatched canonical label.<br/>
-      • <b>Hallucination / Entity / OCR / Lang</b>: Concept is visually and textually unsupported, a named person/admin code/OCR artifact, a non-English string, or an anachronism.
-    </div>
-  </section>
+			<div style="margin-top:10px;">
+				<label style="font-size:12px; color:#94a3b8;">Optional notes:</label>
+				<input type="text" id="notesInput" style="width:100%; margin-top:4px;" placeholder="Brief note on ambiguous image, metadata, or synonym match" oninput="saveNotes()" />
+			</div>
+
+			<button type="button" id="nextDoneBtn" class="next-done-btn incomplete" onclick="nextItem()">
+				Next Image &rarr;
+			</button>
+		</div>
+
+		<div class="rubric">
+			<b>Verdict Definitions (aligned with Section 3.2.3 Error Taxonomy):</b><br/>
+			• <b>Correct</b>: Concept accurately describes a visible entity/scene OR a concrete visually grounded concept unambiguously supported by metadata. (Optionally tag evidence: <i>Img / Meta / Both</i>.)<br/>
+			• <b>Granularity Mismatch</b>: Label is overly broad or overly narrow relative to the image/metadata (e.g., parent term loses key specificity or raw term was over-generalized).<br/>
+			• <b>Metonymic Drift</b>: Caption describes an abstract event/topic rather than the depicted scene, so the extracted concept is topically related to metadata but visually absent.<br/>
+			• <b>Canonicalization Overreach</b>: Raw extracted term was valid, but agglomerative clustering merged two distinct concepts into a mismatched canonical label.<br/>
+			• <b>Hallucination / Entity / OCR / Lang</b>: Concept is visually and textually unsupported, a named person/admin code/OCR artifact, a non-English string, or an anachronism.
+		</div>
+	</section>
 </main>
 
 <script>
 const SAMPLES = __SAMPLES_JSON__;
 const VERDICTS = [
-  { key: "correct", label: "Correct", cls: "active-correct" },
-  { key: "err_granularity_mismatch", label: "Granularity Mismatch", cls: "active-err" },
-  { key: "err_metonymic_drift", label: "Metonymic Drift", cls: "active-err" },
-  { key: "err_canonical_overreach", label: "Canonicalization Overreach", cls: "active-err" },
-  { key: "err_hallucination_artifact", label: "Hallucination / Entity / OCR / Lang", cls: "active-err" }
+	{ key: "correct", label: "Correct", cls: "active-correct" },
+	{ key: "err_granularity_mismatch", label: "Granularity Mismatch", cls: "active-err" },
+	{ key: "err_metonymic_drift", label: "Metonymic Drift", cls: "active-err" },
+	{ key: "err_canonical_overreach", label: "Canonicalization Overreach", cls: "active-err" },
+	{ key: "err_hallucination_artifact", label: "Hallucination / Entity / OCR / Lang", cls: "active-err" }
 ];
 const EVIDENCES = [
-  { key: "image", label: "Img" },
-  { key: "metadata", label: "Meta" },
-  { key: "both", label: "Both" }
+	{ key: "image", label: "Img" },
+	{ key: "metadata", label: "Meta" },
+	{ key: "both", label: "Both" }
 ];
 
 const STORAGE_KEY = "history_x4_expert_audit_v2_blind";
@@ -321,274 +355,361 @@ let state = JSON.parse(localStorage.getItem(STORAGE_KEY) || '{"annotator_id":"",
 let idx = 0;
 
 function persist() {
-  state.annotator_id = document.getElementById("annotatorId").value.trim();
-  localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
-  updateProgress();
+	state.annotator_id = document.getElementById("annotatorId").value.trim();
+	localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+	updateProgress();
 }
 
 function getItemState(sid) {
-  if (!state.items[sid]) {
-    state.items[sid] = {
-      stage1_locked: false,
-      stage1_locked_at: null,
-      blind_draft: "",
-      blind_concepts: [],
-      blind_matches: {},
-      verdicts: {},
-      evidence: {},
-      notes: ""
-    };
-  }
-  return state.items[sid];
+	if (!state.items[sid]) {
+		state.items[sid] = {
+			stage1_locked: false,
+			stage1_locked_at: null,
+			blind_draft: "",
+			blind_concepts: [],
+			blind_matches: {},
+			verdicts: {},
+			evidence: {},
+			notes: ""
+		};
+	}
+	return state.items[sid];
 }
 
 function isComplete(sample) {
-  const st = state.items[sample.sample_id];
-  if (!st || !st.stage1_locked) return false;
-  const allVerdicts = sample.canonical_labels.every(l => Boolean(st.verdicts[l.label]));
-  const allBlindMatched = (st.blind_concepts || []).every(c => Boolean(st.blind_matches[c]));
-  return allVerdicts && allBlindMatched;
+	const st = state.items[sample.sample_id];
+	if (!st || !st.stage1_locked) return false;
+	const allVerdicts = sample.canonical_labels.every(l => Boolean(st.verdicts[l.label]));
+	const allBlindMatched = (st.blind_concepts || []).every(c => Boolean(st.blind_matches[c]));
+	return allVerdicts && allBlindMatched;
 }
 
 function updateProgress() {
-  const done = SAMPLES.filter(isComplete).length;
-  document.getElementById("progressText").textContent =
-    `Sample ${idx + 1} / ${SAMPLES.length}  |  Completed: ${done} / ${SAMPLES.length} (${(100 * done / SAMPLES.length).toFixed(1)}%)`;
-  const sel = document.getElementById("jumpSelect");
-  if (sel.options.length === SAMPLES.length) {
-    SAMPLES.forEach((s, i) => {
-      sel.options[i].textContent = `${isComplete(s) ? "✓ " : "○ "}#${i + 1} (${s.archive_short})`;
-    });
-    sel.selectedIndex = idx;
-  }
+	const done = SAMPLES.filter(isComplete).length;
+	document.getElementById("progressText").textContent =
+		`Sample ${idx + 1} / ${SAMPLES.length}  |  Completed: ${done} / ${SAMPLES.length} (${(100 * done / SAMPLES.length).toFixed(1)}%)`;
+	const sel = document.getElementById("jumpSelect");
+	if (sel.options.length === SAMPLES.length) {
+		SAMPLES.forEach((s, i) => {
+			sel.options[i].textContent = `${isComplete(s) ? "✓ " : "○ "}#${i + 1} (${s.archive_short})`;
+		});
+		sel.selectedIndex = idx;
+	}
 }
 
 function escapeHtml(str) {
-  return String(str).replace(/[&<>"']/g, m => ({ "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;" }[m]));
+	return String(str).replace(/[&<>"']/g, m => ({ "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;" }[m]));
 }
 
 function render() {
-  const s = SAMPLES[idx];
-  const st = getItemState(s.sample_id);
-  document.getElementById("sampleImg").src = s.rel_image_path;
-  document.getElementById("metaBox").innerHTML = `
-    <div style="margin-bottom:8px;">
-      <span class="badge">${s.archive_short}</span>
-      <span class="badge">${s.sample_id}</span>
-    </div>
-    <div><b>Title:</b> ${escapeHtml(s.title || "(none)")}</div>
-    <div style="margin-top:6px;"><b>Description:</b> ${escapeHtml(s.description || "(none)")}</div>
-  `;
+	const s = SAMPLES[idx];
+	const st = getItemState(s.sample_id);
+	document.getElementById("sampleImg").src = s.rel_image_path;
+	document.getElementById("metaBox").innerHTML = `
+		<div style="margin-bottom:8px;">
+			<span class="badge">${s.archive_short}</span>
+			<span class="badge">${s.sample_id}</span>
+		</div>
+		<div><b>Title:</b> ${escapeHtml(s.title || "(none)")}</div>
+		<div style="margin-top:6px;"><b>Description:</b> ${escapeHtml(s.description || "(none)")}</div>
+	`;
 
-  // Stage 1 UI
-  const blindEl = document.getElementById("blindInput");
-  const lockBtn = document.getElementById("lockBtn");
-  const stage1Badge = document.getElementById("stage1Badge");
-  const stage2Box = document.getElementById("stage2Box");
+	// Stage 1 UI
+	const blindEl = document.getElementById("blindInput");
+	const lockBtn = document.getElementById("lockBtn");
+	const unlockBtn = document.getElementById("unlockBtn");
+	const stage1Badge = document.getElementById("stage1Badge");
+	const stage2Box = document.getElementById("stage2Box");
 
-  if (!st.stage1_locked) {
-    blindEl.disabled = false;
-    blindEl.value = st.blind_draft || "";
-    lockBtn.classList.remove("hidden");
-    stage1Badge.textContent = "BLIND (Labels Hidden)";
-    stage2Box.classList.add("hidden");
-  } else {
-    blindEl.disabled = true;
-    blindEl.value = (st.blind_concepts || []).join(", ");
-    lockBtn.classList.add("hidden");
-    stage1Badge.textContent = `LOCKED (${st.blind_concepts.length} concepts)`;
-    stage2Box.classList.remove("hidden");
+	if (!st.stage1_locked) {
+		blindEl.disabled = false;
+		blindEl.value = st.blind_draft || "";
+		lockBtn.classList.remove("hidden");
+		unlockBtn.classList.add("hidden");
+		stage1Badge.textContent = "BLIND (Labels Hidden)";
+		stage2Box.classList.add("hidden");
+	} else {
+		blindEl.disabled = true;
+		blindEl.value = (st.blind_concepts || []).join(", ");
+		lockBtn.classList.add("hidden");
+		unlockBtn.classList.remove("hidden");
+		stage1Badge.textContent = `LOCKED (${st.blind_concepts.length} concepts)`;
+		stage2Box.classList.remove("hidden");
 
-    document.getElementById("rawProvBox").innerHTML = `
-      <b>Raw LLM:</b> ${escapeHtml((s.raw_llm || []).join(", ") || "(none)")}<br/>
-      <b>Raw VLM:</b> ${escapeHtml((s.raw_vlm || []).join(", ") || "(none)")}
-    `;
+		document.getElementById("rawProvBox").innerHTML = `
+			<b>Raw LLM:</b> ${escapeHtml((s.raw_llm || []).join(", ") || "(none)")}<br/>
+			<b>Raw VLM:</b> ${escapeHtml((s.raw_vlm || []).join(", ") || "(none)")}
+		`;
 
-    // Stage 2A: Canonical label verdicts
-    const box = document.getElementById("labelsBox");
-    box.innerHTML = "";
-    s.canonical_labels.forEach(item => {
-      const cur = st.verdicts[item.label] || "";
-      const curEv = st.evidence[item.label] || "";
-      const row = document.createElement("div");
-      row.className = "lbl-row";
-      const lblJson = JSON.stringify(item.label).replace(/'/g, "&#39;");
-      row.innerHTML = `
-        <div class="lbl-header">
-          <span class="lbl-name">${escapeHtml(item.label)}</span>
-          <span>
-            <span class="badge ${item.tier}">${item.tier}</span>
-            <span class="badge">${item.source_hint}</span>
-          </span>
-        </div>
-        <div class="verdict-group">
-          ${VERDICTS.map(v => `
-            <button type="button" class="vbtn ${cur === v.key ? v.cls : ""}"
-              onclick="setVerdict('${s.sample_id}', ${lblJson}, '${v.key}')">
-              ${v.label}
-            </button>
-          `).join("")}
-        </div>
-        ${cur === "correct" ? `
-          <div style="margin-top:7px; display:flex; align-items:center; gap:6px; font-size:11px; color:#94a3b8;">
-            <span>Evidence (optional):</span>
-            ${EVIDENCES.map(e => `
-              <button type="button" class="vbtn ${curEv === e.key ? "active-info" : ""}" style="padding:2px 7px; font-size:11px;"
-                onclick="setEvidence('${s.sample_id}', ${lblJson}, '${e.key}')">${e.label}</button>
-            `).join("")}
-          </div>
-        ` : ""}
-      `;
-      box.appendChild(row);
-    });
+		// Stage 2A: Canonical label verdicts (DOM addEventListener — safe for any quotes/characters)
+		const box = document.getElementById("labelsBox");
+		box.innerHTML = "";
+		let nLblDone = 0;
+		s.canonical_labels.forEach(item => {
+			const cur = st.verdicts[item.label] || "";
+			const curEv = st.evidence[item.label] || "";
+			if (cur) nLblDone += 1;
+			const row = document.createElement("div");
+			row.className = "lbl-row " + (!cur ? "unrated" : (cur === "correct" ? "rated-ok" : "rated-err"));
 
-    // Stage 2B: Match locked blind concepts
-    const bmBox = document.getElementById("blindMatchBox");
-    bmBox.innerHTML = "";
-    if (!st.blind_concepts || st.blind_concepts.length === 0) {
-      bmBox.innerHTML = `<div style="font-size:12px; color:#94a3b8;">(No blind concepts entered in Stage 1.)</div>`;
-    } else {
-      st.blind_concepts.forEach(c => {
-        const curM = st.blind_matches[c] || "";
-        const cJson = JSON.stringify(c).replace(/'/g, "&#39;");
-        const row = document.createElement("div");
-        row.className = "lbl-row";
-        row.style.display = "flex";
-        row.style.justifyContent = "space-between";
-        row.style.alignItems = "center";
-        row.innerHTML = `
-          <span style="font-weight:600; font-size:13px;">${escapeHtml(c)}</span>
-          <div class="verdict-group">
-            <button type="button" class="vbtn ${curM === "covered" ? "active-correct" : ""}"
-              onclick="setBlindMatch('${s.sample_id}', ${cJson}, 'covered')">Covered by Canonical</button>
-            <button type="button" class="vbtn ${curM === "missed" ? "active-err" : ""}"
-              onclick="setBlindMatch('${s.sample_id}', ${cJson}, 'missed')">Missed (FN)</button>
-          </div>
-        `;
-        bmBox.appendChild(row);
-      });
-    }
-    document.getElementById("notesInput").value = st.notes || "";
-  }
-  updateProgress();
+			const hdr = document.createElement("div");
+			hdr.className = "lbl-header";
+			hdr.innerHTML = `
+				<span class="lbl-name">${escapeHtml(item.label)}</span>
+				<span>
+					<span class="badge ${item.tier}">${item.tier}</span>
+					<span class="badge">${item.source_hint}</span>
+				</span>
+			`;
+			row.appendChild(hdr);
+
+			const vgrp = document.createElement("div");
+			vgrp.className = "verdict-group";
+			VERDICTS.forEach(v => {
+				const btn = document.createElement("button");
+				btn.type = "button";
+				btn.className = "vbtn" + (cur === v.key ? (" " + v.cls) : "");
+				btn.textContent = (v.key === "correct" ? "✓ " : "") + v.label;
+				btn.addEventListener("click", () => setVerdict(s.sample_id, item.label, v.key));
+				vgrp.appendChild(btn);
+			});
+			row.appendChild(vgrp);
+
+			if (cur === "correct") {
+				const evWrap = document.createElement("div");
+				evWrap.style.cssText = "margin-top:7px; display:flex; align-items:center; gap:6px; font-size:11px; color:#94a3b8;";
+				const evLbl = document.createElement("span");
+				evLbl.textContent = "Evidence (optional):";
+				evWrap.appendChild(evLbl);
+				EVIDENCES.forEach(e => {
+					const ebtn = document.createElement("button");
+					ebtn.type = "button";
+					ebtn.className = "vbtn" + (curEv === e.key ? " active-info" : "");
+					ebtn.style.cssText = "padding:2px 7px; font-size:11px;";
+					ebtn.textContent = e.label;
+					ebtn.addEventListener("click", () => setEvidence(s.sample_id, item.label, e.key));
+					evWrap.appendChild(ebtn);
+				});
+				row.appendChild(evWrap);
+			}
+
+			box.appendChild(row);
+		});
+
+		// Stage 2B: Match locked blind concepts (DOM addEventListener — safe for any quotes/characters)
+		const bmBox = document.getElementById("blindMatchBox");
+		bmBox.innerHTML = "";
+		let nBlindDone = 0;
+		const totalBlind = (st.blind_concepts || []).length;
+		if (totalBlind === 0) {
+			bmBox.innerHTML = `<div style="font-size:12px; color:#94a3b8;">(No blind concepts entered in Stage 1.)</div>`;
+		} else {
+			st.blind_concepts.forEach(c => {
+				const curM = st.blind_matches[c] || "";
+				if (curM) nBlindDone += 1;
+				const row = document.createElement("div");
+				row.className = "lbl-row " + (!curM ? "unrated" : (curM === "covered" ? "rated-ok" : "rated-err"));
+				row.style.cssText = "display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap;";
+
+				const cSpan = document.createElement("span");
+				cSpan.style.cssText = "font-weight:600; font-size:13px;";
+				cSpan.textContent = c;
+				row.appendChild(cSpan);
+
+				const mgrp = document.createElement("div");
+				mgrp.className = "verdict-group";
+
+				const covBtn = document.createElement("button");
+				covBtn.type = "button";
+				covBtn.className = "vbtn" + (curM === "covered" ? " active-correct" : "");
+				covBtn.textContent = "✓ Covered by Canonical";
+				covBtn.addEventListener("click", () => setBlindMatch(s.sample_id, c, "covered"));
+				mgrp.appendChild(covBtn);
+
+				const misBtn = document.createElement("button");
+				misBtn.type = "button";
+				misBtn.className = "vbtn" + (curM === "missed" ? " active-err" : "");
+				misBtn.textContent = "✗ Missed (FN)";
+				misBtn.addEventListener("click", () => setBlindMatch(s.sample_id, c, "missed"));
+				mgrp.appendChild(misBtn);
+
+				row.appendChild(mgrp);
+				bmBox.appendChild(row);
+			});
+		}
+
+		const totalLbl = s.canonical_labels.length;
+		const remLbl = totalLbl - nLblDone;
+		const remBlind = totalBlind - nBlindDone;
+		const statusBadge = document.getElementById("stage2StatusBadge");
+		statusBadge.textContent = `Labels ${nLblDone}/${totalLbl} · Blind ${nBlindDone}/${totalBlind}`;
+
+		const nextDoneBtn = document.getElementById("nextDoneBtn");
+		if (remLbl === 0 && remBlind === 0) {
+			nextDoneBtn.className = "next-done-btn ready";
+			nextDoneBtn.textContent = idx < SAMPLES.length - 1
+				? "✓ Sample Complete — Go to Next Image →"
+				: "✓ Final Sample Complete! Click Export JSON above";
+		} else {
+			nextDoneBtn.className = "next-done-btn incomplete";
+			nextDoneBtn.textContent = `Remaining on this image: ${remLbl} label(s), ${remBlind} blind concept(s)  (or click to skip →)`;
+		}
+
+		document.getElementById("notesInput").value = st.notes || "";
+	}
+	updateProgress();
+}
+
+function unlockStage1() {
+	const s = SAMPLES[idx];
+	const st = getItemState(s.sample_id);
+	st.blind_draft = (st.blind_concepts || []).join(", ");
+	st.stage1_locked = false;
+	persist();
+	render();
+}
+
+function markRemainingCorrect() {
+	const s = SAMPLES[idx];
+	const st = getItemState(s.sample_id);
+	s.canonical_labels.forEach(item => {
+		if (!st.verdicts[item.label]) {
+			st.verdicts[item.label] = "correct";
+		}
+	});
+	persist();
+	render();
 }
 
 function saveBlindDraft() {
-  getItemState(SAMPLES[idx].sample_id).blind_draft = document.getElementById("blindInput").value;
-  persist();
+	getItemState(SAMPLES[idx].sample_id).blind_draft = document.getElementById("blindInput").value;
+	persist();
 }
 
 function lockAndReveal() {
-  const s = SAMPLES[idx];
-  const st = getItemState(s.sample_id);
-  const raw = (document.getElementById("blindInput").value || "").trim();
-  const parsed = raw ? raw.replace(/;/g, ",").split(",").map(x => x.trim()).filter(Boolean) : [];
-  if (parsed.length === 0) {
-    if (!confirm("You did not enter any blind concepts in Stage 1. Lock anyway with 0 blind concepts?")) return;
-  }
-  // Deduplicate case-insensitively preserving order
-  const seen = new Set();
-  const uniq = [];
-  parsed.forEach(c => { const k = c.toLowerCase(); if (!seen.has(k)) { seen.add(k); uniq.push(c); } });
-  st.blind_concepts = uniq;
-  st.stage1_locked = true;
-  st.stage1_locked_at = new Date().toISOString();
-  // Auto-pre-mark exact case-insensitive matches as 'covered' (annotator can override)
-  const canonLower = new Set(s.canonical_labels.map(x => x.label.toLowerCase()));
-  uniq.forEach(c => { if (canonLower.has(c.toLowerCase())) st.blind_matches[c] = "covered"; });
-  persist();
-  render();
+	const s = SAMPLES[idx];
+	const st = getItemState(s.sample_id);
+	const raw = (document.getElementById("blindInput").value || "").trim();
+	const parsed = raw ? raw.replace(/;/g, ",").split(",").map(x => x.trim()).filter(Boolean) : [];
+	if (parsed.length === 0) {
+		if (!confirm("You did not enter any blind concepts in Stage 1. Lock anyway with 0 blind concepts?")) return;
+	}
+	// Deduplicate case-insensitively preserving order
+	const seen = new Set();
+	const uniq = [];
+	parsed.forEach(c => { const k = c.toLowerCase(); if (!seen.has(k)) { seen.add(k); uniq.push(c); } });
+	st.blind_concepts = uniq;
+	st.stage1_locked = true;
+	st.stage1_locked_at = new Date().toISOString();
+	// Auto-pre-mark exact case-insensitive matches as 'covered' (annotator can override)
+	const canonLower = new Set(s.canonical_labels.map(x => x.label.toLowerCase()));
+	uniq.forEach(c => { if (canonLower.has(c.toLowerCase())) st.blind_matches[c] = "covered"; });
+	persist();
+	render();
 }
 
 function setVerdict(sid, label, verdict) {
-  getItemState(sid).verdicts[label] = verdict;
-  persist();
-  render();
+	getItemState(sid).verdicts[label] = verdict;
+	persist();
+	render();
 }
 function setEvidence(sid, label, ev) {
-  getItemState(sid).evidence[label] = ev;
-  persist();
-  render();
+	getItemState(sid).evidence[label] = ev;
+	persist();
+	render();
 }
 function setBlindMatch(sid, concept, status) {
-  getItemState(sid).blind_matches[concept] = status;
-  persist();
-  render();
+	getItemState(sid).blind_matches[concept] = status;
+	persist();
+	render();
 }
 function saveNotes() {
-  getItemState(SAMPLES[idx].sample_id).notes = document.getElementById("notesInput").value;
-  persist();
+	getItemState(SAMPLES[idx].sample_id).notes = document.getElementById("notesInput").value;
+	persist();
 }
 function prevItem() { if (idx > 0) { idx--; render(); } }
 function nextItem() { if (idx < SAMPLES.length - 1) { idx++; render(); } }
 function jumpTo(v) { idx = parseInt(v, 10); render(); }
 
 function downloadFile(content, filename, mime) {
-  const blob = new Blob([content], { type: mime });
-  const a = document.createElement("a");
-  a.href = URL.createObjectURL(blob);
-  a.download = filename;
-  a.click();
+	const blob = new Blob([content], { type: mime });
+	const a = document.createElement("a");
+	a.href = URL.createObjectURL(blob);
+	a.download = filename;
+	a.click();
 }
 
 function exportJSON() {
-  persist();
-  const aid = state.annotator_id || "annotator_unnamed";
-  const payload = {
-    protocol: "2stage_blind_v2",
-    annotator_id: aid,
-    exported_at: new Date().toISOString(),
-    n_samples: SAMPLES.length,
-    items: state.items
-  };
-  downloadFile(JSON.stringify(payload, null, 2), `audit_${aid}.json`, "application/json");
+	persist();
+	const aid = state.annotator_id || "annotator_unnamed";
+	const payload = {
+		protocol: "2stage_blind_v2",
+		annotator_id: aid,
+		exported_at: new Date().toISOString(),
+		n_samples: SAMPLES.length,
+		items: state.items
+	};
+	downloadFile(JSON.stringify(payload, null, 2), `audit_${aid}.json`, "application/json");
 }
 
 function exportCSV() {
-  persist();
-  const aid = state.annotator_id || "annotator_unnamed";
-  const rows = [["annotator_id","sample_id","archive","label","tier","source_hint","verdict","evidence","blind_concepts","missed_blind_concepts","notes"]];
-  SAMPLES.forEach(s => {
-    const st = getItemState(s.sample_id);
-    const missed = (st.blind_concepts || []).filter(c => st.blind_matches[c] === "missed").join("; ");
-    const allB = (st.blind_concepts || []).join("; ");
-    s.canonical_labels.forEach(item => {
-      rows.push([
-        aid, s.sample_id, s.archive_short, item.label, item.tier, item.source_hint,
-        st.verdicts[item.label] || "", st.evidence[item.label] || "", allB, missed, st.notes || ""
-      ].map(x => `"${String(x).replace(/"/g, '""')}"`));
-    });
-  });
-  downloadFile(rows.map(r => r.join(",")).join("\n"), `audit_${aid}.csv`, "text/csv");
+	persist();
+	const aid = state.annotator_id || "annotator_unnamed";
+	const rows = [["annotator_id","sample_id","archive","label","tier","source_hint","verdict","evidence","blind_concepts","missed_blind_concepts","notes"]];
+	SAMPLES.forEach(s => {
+		const st = getItemState(s.sample_id);
+		const missed = (st.blind_concepts || []).filter(c => st.blind_matches[c] === "missed").join("; ");
+		const allB = (st.blind_concepts || []).join("; ");
+		s.canonical_labels.forEach(item => {
+			rows.push([
+				aid, s.sample_id, s.archive_short, item.label, item.tier, item.source_hint,
+				st.verdicts[item.label] || "", st.evidence[item.label] || "", allB, missed, st.notes || ""
+			].map(x => `"${String(x).replace(/"/g, '""')}"`));
+		});
+	});
+	downloadFile(rows.map(r => r.join(",")).join("\n"), `audit_${aid}.csv`, "text/csv");
 }
 
 window.addEventListener("DOMContentLoaded", () => {
-  document.getElementById("annotatorId").value = state.annotator_id || "";
-  document.getElementById("annotatorId").addEventListener("input", persist);
-  const sel = document.getElementById("jumpSelect");
-  SAMPLES.forEach((s, i) => {
-    const opt = document.createElement("option");
-    opt.value = i;
-    opt.textContent = `#${i + 1}`;
-    sel.appendChild(opt);
-  });
-  render();
+	document.getElementById("annotatorId").value = state.annotator_id || "";
+	document.getElementById("annotatorId").addEventListener("input", persist);
+	const sel = document.getElementById("jumpSelect");
+	SAMPLES.forEach((s, i) => {
+		const opt = document.createElement("option");
+		opt.value = i;
+		opt.textContent = `#${i + 1}`;
+		sel.appendChild(opt);
+	});
+	render();
 });
 </script>
 </body>
 </html>
 """
 
-
 def main():
 	parser = argparse.ArgumentParser(description="Build 2-stage blind stratified expert audit package for JOCCH E1")
-	parser.add_argument("--csv_file", "-csv", type=str, required=True, help="Split CSV to sample from (e.g. ..._test.csv)")
-	parser.add_argument("--train_csv", type=str, required=True, help="Train CSV used strictly to compute Head/Body/Tail tiers")
+	parser.add_argument("--csv_file", "-csv", type=str, default=None, help="Split CSV to sample from (e.g. ..._test.csv)")
+	parser.add_argument("--train_csv", type=str, default=None, help="Train CSV used strictly to compute Head/Body/Tail tiers")
 	parser.add_argument("--out_dir", "-o", type=str, required=True, help="Output directory for self-contained audit pack")
+	parser.add_argument("--rebuild_html_only", action="store_true", help="Rebuild annotate.html from existing <out_dir>/sample_manifest.json without re-sampling")
 	parser.add_argument("--n_samples", "-n", type=int, default=200)
 	parser.add_argument("--thumb_max_side", type=int, default=768)
 	parser.add_argument("--seed", type=int, default=42)
 	args = parser.parse_args()
+
+	if args.rebuild_html_only:
+		manifest_path = os.path.join(args.out_dir, "sample_manifest.json")
+		assert os.path.exists(manifest_path), f"Manifest not found: {manifest_path}"
+		with open(manifest_path, "r", encoding="utf-8") as f:
+			manifest_items = json.load(f)
+		html_path = os.path.join(args.out_dir, "annotate.html")
+		with open(html_path, "w", encoding="utf-8") as f:
+			f.write(HTML_TEMPLATE.replace("__SAMPLES_JSON__", json.dumps(manifest_items, ensure_ascii=False)))
+		print(f"[OK] Rebuilt {html_path} ({len(manifest_items)} samples) from {manifest_path}")
+		return
+
+	assert args.csv_file and args.train_csv, "--csv_file and --train_csv are required unless --rebuild_html_only is set."
 
 	os.makedirs(os.path.join(args.out_dir, "images"), exist_ok=True)
 	train_df = pd.read_csv(args.train_csv, usecols=["multimodal_canonical_labels"], low_memory=False)
@@ -700,7 +821,6 @@ def main():
 	print(f"  ├─ Labels by source hint   : {dict(lbl_src_summary)}")
 	print(f"  └─ Open {os.path.join(args.out_dir, 'annotate.html')} in any browser.")
 	print("=" * 88)
-
 
 if __name__ == "__main__":
 	main()
