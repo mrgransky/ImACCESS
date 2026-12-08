@@ -33,10 +33,7 @@ Usage (Roihu):
 		--train_csv /scratch/project_2004072/ImACCESS/WW_DATASETs/HISTORY_X4/leak_free/metadata_multi_label_multimodal_train.csv \
 		--out_dir   /scratch/project_2004072/ImACCESS/WW_DATASETs/HISTORY_X4/leak_free/expert_audit_pack \
 		--n_samples 200 \
-		--seed 42
-	
-	# # 3) Repack tarball
-	# tar -czf "$H4_LF/expert_audit_pack.tar.gz" -C "$H4_LF" expert_audit_pack
+		--seed 42	
 """
 
 
@@ -258,12 +255,13 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
 		<div class="progress" id="progressText">Loading...</div>
 	</div>
 	<div class="controls">
-		<label style="font-size:13px;">Annotator ID: <input type="text" id="annotatorId" placeholder="e.g. farid / elina / sanna" style="width:160px;" /></label>
+		<label style="font-size:13px;">Annotator ID: <input type="text" id="annotatorId" autocomplete="off" placeholder="e.g. farid / elina / sanna" style="width:160px;" /></label>
 		<button onclick="prevItem()">&larr; Prev</button>
 		<select id="jumpSelect" onchange="jumpTo(this.value)"></select>
 		<button onclick="nextItem()">Next &rarr;</button>
 		<button class="primary" onclick="exportJSON()">Export JSON</button>
 		<button onclick="exportCSV()">Export CSV</button>
+		<button class="small-link" onclick="resetAll()" title="Delete all saved annotations in this browser and start from scratch">Reset all</button>
 	</div>
 </header>
 
@@ -287,7 +285,7 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
 				Before seeing any model-generated labels, list the 2–6 most salient, reusable visual/archival concepts
 				(objects, scenes, occupations, vehicles, infrastructure) supported by the image and metadata, separated by commas.
 			</div>
-			<textarea id="blindInput" style="width:100%; min-height:66px;" placeholder="e.g. dump truck, construction site, mud, road construction" oninput="saveBlindDraft()"></textarea>
+			<textarea id="blindInput" autocomplete="off" style="width:100%; min-height:66px;" placeholder="e.g. dump truck, construction site, mud, road construction" oninput="saveBlindDraft()"></textarea>
 			<button type="button" class="lockbtn" id="lockBtn" onclick="lockAndReveal()">
 				Lock Blind Concepts &amp; Reveal Pseudo-Labels &rarr;
 			</button>
@@ -320,7 +318,7 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
 
 			<div style="margin-top:10px;">
 				<label style="font-size:12px; color:#94a3b8;">Optional notes:</label>
-				<input type="text" id="notesInput" style="width:100%; margin-top:4px;" placeholder="Optional note (leave blank if straightforward)" oninput="saveNotes()" />
+				<input type="text" id="notesInput" autocomplete="off" style="width:100%; margin-top:4px;" placeholder="Optional note (leave blank if straightforward)" oninput="saveNotes()" />
 			</div>
 
 			<button type="button" id="nextDoneBtn" class="next-done-btn incomplete" onclick="nextItem()">
@@ -333,7 +331,7 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
 			• <b>✓ Correct</b>: Accurately describes something visible in the photo (or a concrete visual object/role unambiguously named in the caption).<br/>
 			• <b>Too broad / narrow</b> (<i>Granularity Mismatch</i>): Right topic, but noticeably too generic or too specific compared to the image/metadata.<br/>
 			• <b>In text only (not in photo)</b> (<i>Metonymic Drift</i>): Mentioned in the caption/biography/event, but <u>not</u> depicted in the photograph (e.g., "factory" in a plane-wreck photo).<br/>
-			• <b>Bad merge</b> (<i>Canonicalization Overreach</i>): Check <i>Raw LLM / Raw VLM</i> above — the raw word was fine, but clustering merged it into a mismatched canonical label.<br/>
+			• <b>Wrong cluster rename</b> (<i>Canonicalization Overreach</i>): Check <i>Raw LLM / Raw VLM</i> above — the raw word was fine, but clustering renamed it into a different/wrong canonical label.<br/>
 			• <b>Hallucination / junk</b> (<i>Hallucination / Artifact</i>): Neither in the photo nor supported by metadata, or an OCR/code/proper-name/non-English artifact.
 		</div>
 	</section>
@@ -345,18 +343,34 @@ const VERDICTS = [
 	{ key: "correct", label: "✓ Correct", cls: "active-correct", tip: "Accurately describes the photo (or concrete visual concept supported by caption)" },
 	{ key: "err_granularity_mismatch", label: "Too broad / narrow", cls: "active-err", tip: "Granularity mismatch: right topic, but noticeably too generic or too narrow" },
 	{ key: "err_metonymic_drift", label: "In text only (not in photo)", cls: "active-err", tip: "Metonymic drift: mentioned in caption/biography/event, NOT visible in the photo" },
-	{ key: "err_canonical_overreach", label: "Bad merge", cls: "active-err", tip: "Canonicalization overreach: raw LLM/VLM label was fine, but clustering merged it into a wrong concept" },
+	{ key: "err_canonical_overreach", label: "Wrong cluster rename", cls: "active-err", tip: "Canonicalization overreach: raw LLM/VLM label was okay, but clustering renamed it into a different/wrong canonical label" },
 	{ key: "err_hallucination_artifact", label: "Hallucination / junk", cls: "active-err", tip: "Unsupported by both photo & text, OCR artifact, named person, or non-English string" }
 ];
 const EVIDENCES = [
-	{ key: "image", label: "Img" },
-	{ key: "metadata", label: "Meta" },
-	{ key: "both", label: "Both" }
+	{ key: "image", label: "Photo only (not in text)" },
+	{ key: "metadata", label: "Caption only (grounded)" },
+	{ key: "both", label: "Both photo & text" }
 ];
 
 const STORAGE_KEY = "history_x4_expert_audit_v2_blind";
+// Open annotate.html?fresh=1 (or #fresh) to wipe any saved session before the UI loads.
+if (new URLSearchParams(location.search).get("fresh") === "1" || location.hash === "#fresh") {
+	localStorage.removeItem(STORAGE_KEY);
+	try { history.replaceState(null, "", location.pathname); } catch (e) { /* file:// may refuse */ }
+}
 let state = JSON.parse(localStorage.getItem(STORAGE_KEY) || '{"annotator_id":"","items":{}}');
 let idx = 0;
+
+function resetAll() {
+	if (!confirm("Delete ALL saved annotations in this browser and start from scratch?\n\nExport JSON/CSV first if you need the current data.")) return;
+	localStorage.removeItem(STORAGE_KEY);
+	state = { annotator_id: "", items: {} };
+	idx = 0;
+	document.getElementById("annotatorId").value = "";
+	document.getElementById("blindInput").value = "";
+	document.getElementById("notesInput").value = "";
+	render();
+}
 
 function persist() {
 	state.annotator_id = document.getElementById("annotatorId").value.trim();
