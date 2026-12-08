@@ -28,7 +28,7 @@ Usage (Roihu):
 	rm -rfv /scratch/project_2004072/ImACCESS/WW_DATASETs/HISTORY_X4/leak_free/expert_audit_pack*
 
 	# Build/Rebuild fresh 200-image pack (identical deterministic sample with --seed 42)
-	python misc/expert_audit_sampler.py \
+	python expert_audit_sampler.py \
 		--csv_file  /scratch/project_2004072/ImACCESS/WW_DATASETs/HISTORY_X4/leak_free/metadata_multi_label_multimodal_test.csv \
 		--train_csv /scratch/project_2004072/ImACCESS/WW_DATASETs/HISTORY_X4/leak_free/metadata_multi_label_multimodal_train.csv \
 		--out_dir   /scratch/project_2004072/ImACCESS/WW_DATASETs/HISTORY_X4/leak_free/expert_audit_pack \
@@ -224,9 +224,12 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
 	.badge.stage1 { background: #4c1d95; color: #ddd6fe; }
 	.badge.stage2 { background: #065f46; color: #a7f3d0; }
 	.stage-box { background: #0f172a; border: 1px solid #475569; border-radius: 8px; padding: 12px; margin-bottom: 14px; }
-	.lbl-row { background: #0f172a; border: 1px solid #334155; border-radius: 8px; padding: 10px 12px; margin-bottom: 10px; }
-	.lbl-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; gap: 8px; }
-	.lbl-name { font-size: 15px; font-weight: 700; color: #f8fafc; }
+	.lbl-row { background: #0f172a; border: 1px solid #334155; border-radius: 7px; padding: 8px 10px; margin-bottom: 7px; }
+	.lbl-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px; gap: 8px; }
+	.lbl-name { font-size: 14.5px; font-weight: 700; color: #f8fafc; }
+	.canon-pills { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0 10px; padding: 8px 10px; background: #020617; border: 1px solid #1e40af; border-radius: 7px; }
+	.canon-pill { display: inline-block; padding: 3px 9px; border-radius: 999px; font-size: 12.5px; font-weight: 700; background: #1e3a8a; color: #e0f2fe; border: 1px solid #3b82f6; }
+	.canon-pill.pill-err { background: #450a0a; color: #fecaca; border-color: #991b1b; text-decoration: line-through; opacity: 0.75; }
 	.verdict-group { display: flex; flex-wrap: wrap; gap: 6px; }
 	.vbtn { padding: 6px 10px; font-size: 12px; border-radius: 6px; border: 1px solid #475569; background: #1e293b; color: #cbd5e1; cursor: pointer; transition: all 0.1s ease; }
 	.vbtn:hover { border-color: #94a3b8; color: #fff; }
@@ -293,30 +296,31 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
 		<!-- STAGE 2: REVEALED PSEUDO-LABELS + BLIND RECALL MATCHING -->
 		<div id="stage2Box" class="hidden">
 			<div class="guide-box">
-				<b>What to do in Stage 2 (2 quick steps):</b><br/>
-				<b>Step 2A (Precision):</b> For each model label below, click <b>✓ Correct</b> <i>or</i> click <b>1 error reason</b>. (Yellow left bar = still unrated; green/red = rated. <i>Img/Meta/Both</i> is optional.)<br/>
-				<b>Step 2B (Recall):</b> For each concept you typed in Stage 1, click <b>✓ Covered</b> if any model label above conveys the same meaning (synonyms count!), or <b>✗ Missed (FN)</b> if the model missed it.
+				<b>Quick Guide (hover any button for details):</b><br/>
+				<b>Step 2A — Check the model's labels (Precision):</b> Is each model label accurate for this photo? Click <b>✓ Correct</b> or pick the <b>1 best error reason</b>.<br/>
+				<b>Step 2B — Check your Stage 1 list (Recall):</b> Compare each concept <i>you</i> wrote against the blue model-label pills shown right next to it — did the model capture your idea (synonyms count) or miss it?
 			</div>
 
-			<div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px; gap:8px; flex-wrap:wrap;">
-				<h3 style="margin:0; font-size:15px;">Step 2A: Rate Model Canonical Labels</h3>
+			<div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:6px; gap:8px; flex-wrap:wrap;">
+				<h3 style="margin:0; font-size:15px;">Step 2A: Rate Each Model Label</h3>
 				<span style="display:flex; align-items:center; gap:6px;">
 					<button type="button" class="small-link" onclick="markRemainingCorrect()">✓ Mark Unrated as Correct</button>
 					<span class="badge stage2" id="stage2StatusBadge">REVEALED</span>
 				</span>
 			</div>
-			<div id="rawProvBox" style="font-size:12px; color:#94a3b8; margin-bottom:10px; background:#0f172a; padding:8px; border-radius:6px; border:1px solid #334155;"></div>
+			<div id="rawProvBox" style="font-size:11.5px; color:#94a3b8; margin-bottom:8px; background:#0f172a; padding:6px 9px; border-radius:6px; border:1px solid #334155;"></div>
 			<div id="labelsBox"></div>
 
-			<h3 style="margin:14px 0 6px; font-size:15px;">Step 2B: Were Your Stage 1 Concepts Covered?</h3>
-			<div style="font-size:12px; color:#94a3b8; margin-bottom:8px;">
-				Exact matches are auto-marked <b>Covered</b> (you can override). Mark each remaining Stage 1 concept as <b>Covered</b> (same meaning as a label above) or <b>Missed (FN)</b>.
+			<h3 style="margin:14px 0 4px; font-size:15px;">Step 2B: Did the Model Capture Your Stage 1 Concepts?</h3>
+			<div style="font-size:12px; color:#94a3b8; margin-bottom:6px;">
+				Look at the model's labels in the blue box below. For each concept you wrote in Stage 1, click <b>✓ Yes, captured</b> if any model label means roughly the same thing (e.g. <i>"plane wreck"</i> &rarr; <i>"crashed airplane"</i>), or <b>✗ No, model missed it</b> if none covers it.
 			</div>
+			<div id="canonRefBox" class="canon-pills"></div>
 			<div id="blindMatchBox"></div>
 
 			<div style="margin-top:10px;">
 				<label style="font-size:12px; color:#94a3b8;">Optional notes:</label>
-				<input type="text" id="notesInput" style="width:100%; margin-top:4px;" placeholder="Brief note on ambiguous image, metadata, or synonym match" oninput="saveNotes()" />
+				<input type="text" id="notesInput" style="width:100%; margin-top:4px;" placeholder="Optional note (leave blank if straightforward)" oninput="saveNotes()" />
 			</div>
 
 			<button type="button" id="nextDoneBtn" class="next-done-btn incomplete" onclick="nextItem()">
@@ -325,12 +329,12 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
 		</div>
 
 		<div class="rubric">
-			<b>Verdict Definitions (aligned with Section 3.2.3 Error Taxonomy):</b><br/>
-			• <b>Correct</b>: Concept accurately describes a visible entity/scene OR a concrete visually grounded concept unambiguously supported by metadata. (Optionally tag evidence: <i>Img / Meta / Both</i>.)<br/>
-			• <b>Granularity Mismatch</b>: Label is overly broad or overly narrow relative to the image/metadata (e.g., parent term loses key specificity or raw term was over-generalized).<br/>
-			• <b>Metonymic Drift</b>: Caption describes an abstract event/topic rather than the depicted scene, so the extracted concept is topically related to metadata but visually absent.<br/>
-			• <b>Canonicalization Overreach</b>: Raw extracted term was valid, but agglomerative clustering merged two distinct concepts into a mismatched canonical label.<br/>
-			• <b>Hallucination / Entity / OCR / Lang</b>: Concept is visually and textually unsupported, a named person/admin code/OCR artifact, a non-English string, or an anachronism.
+			<b>Error Button Guide (maps 1-to-1 to Section 3.2.3 Error Taxonomy):</b><br/>
+			• <b>✓ Correct</b>: Accurately describes something visible in the photo (or a concrete visual object/role unambiguously named in the caption).<br/>
+			• <b>Too broad / narrow</b> (<i>Granularity Mismatch</i>): Right topic, but noticeably too generic or too specific compared to the image/metadata.<br/>
+			• <b>In text only (not in photo)</b> (<i>Metonymic Drift</i>): Mentioned in the caption/biography/event, but <u>not</u> depicted in the photograph (e.g., "factory" in a plane-wreck photo).<br/>
+			• <b>Bad merge</b> (<i>Canonicalization Overreach</i>): Check <i>Raw LLM / Raw VLM</i> above — the raw word was fine, but clustering merged it into a mismatched canonical label.<br/>
+			• <b>Hallucination / junk</b> (<i>Hallucination / Artifact</i>): Neither in the photo nor supported by metadata, or an OCR/code/proper-name/non-English artifact.
 		</div>
 	</section>
 </main>
@@ -338,11 +342,11 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
 <script>
 const SAMPLES = __SAMPLES_JSON__;
 const VERDICTS = [
-	{ key: "correct", label: "Correct", cls: "active-correct" },
-	{ key: "err_granularity_mismatch", label: "Granularity Mismatch", cls: "active-err" },
-	{ key: "err_metonymic_drift", label: "Metonymic Drift", cls: "active-err" },
-	{ key: "err_canonical_overreach", label: "Canonicalization Overreach", cls: "active-err" },
-	{ key: "err_hallucination_artifact", label: "Hallucination / Entity / OCR / Lang", cls: "active-err" }
+	{ key: "correct", label: "✓ Correct", cls: "active-correct", tip: "Accurately describes the photo (or concrete visual concept supported by caption)" },
+	{ key: "err_granularity_mismatch", label: "Too broad / narrow", cls: "active-err", tip: "Granularity mismatch: right topic, but noticeably too generic or too narrow" },
+	{ key: "err_metonymic_drift", label: "In text only (not in photo)", cls: "active-err", tip: "Metonymic drift: mentioned in caption/biography/event, NOT visible in the photo" },
+	{ key: "err_canonical_overreach", label: "Bad merge", cls: "active-err", tip: "Canonicalization overreach: raw LLM/VLM label was fine, but clustering merged it into a wrong concept" },
+	{ key: "err_hallucination_artifact", label: "Hallucination / junk", cls: "active-err", tip: "Unsupported by both photo & text, OCR artifact, named person, or non-English string" }
 ];
 const EVIDENCES = [
 	{ key: "image", label: "Img" },
@@ -469,7 +473,8 @@ function render() {
 				const btn = document.createElement("button");
 				btn.type = "button";
 				btn.className = "vbtn" + (cur === v.key ? (" " + v.cls) : "");
-				btn.textContent = (v.key === "correct" ? "✓ " : "") + v.label;
+				btn.textContent = v.label;
+				if (v.tip) btn.title = v.tip;
 				btn.addEventListener("click", () => setVerdict(s.sample_id, item.label, v.key));
 				vgrp.appendChild(btn);
 			});
@@ -496,6 +501,22 @@ function render() {
 			box.appendChild(row);
 		});
 
+		// Stage 2B: Show canonical labels right here as visible blue pills so annotator never has to scroll up
+		const refBox = document.getElementById("canonRefBox");
+		refBox.innerHTML = "";
+		const refTitle = document.createElement("span");
+		refTitle.style.cssText = "font-size:12px; color:#93c5fd; font-weight:600; align-self:center; margin-right:4px;";
+		refTitle.textContent = "Model's canonical labels:";
+		refBox.appendChild(refTitle);
+		s.canonical_labels.forEach(item => {
+			const pill = document.createElement("span");
+			const v = st.verdicts[item.label] || "";
+			pill.className = "canon-pill" + (v && v !== "correct" ? " pill-err" : "");
+			pill.textContent = item.label;
+			if (v && v !== "correct") pill.title = "Marked as error in Step 2A";
+			refBox.appendChild(pill);
+		});
+
 		// Stage 2B: Match locked blind concepts (DOM addEventListener — safe for any quotes/characters)
 		const bmBox = document.getElementById("blindMatchBox");
 		bmBox.innerHTML = "";
@@ -512,8 +533,8 @@ function render() {
 				row.style.cssText = "display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap;";
 
 				const cSpan = document.createElement("span");
-				cSpan.style.cssText = "font-weight:600; font-size:13px;";
-				cSpan.textContent = c;
+				cSpan.style.cssText = "font-weight:600; font-size:13.5px;";
+				cSpan.textContent = `“${c}”`;
 				row.appendChild(cSpan);
 
 				const mgrp = document.createElement("div");
@@ -522,14 +543,16 @@ function render() {
 				const covBtn = document.createElement("button");
 				covBtn.type = "button";
 				covBtn.className = "vbtn" + (curM === "covered" ? " active-correct" : "");
-				covBtn.textContent = "✓ Covered by Canonical";
+				covBtn.textContent = "✓ Yes, captured above";
+				covBtn.title = "One of the blue model canonical labels above conveys this concept (synonyms count)";
 				covBtn.addEventListener("click", () => setBlindMatch(s.sample_id, c, "covered"));
 				mgrp.appendChild(covBtn);
 
 				const misBtn = document.createElement("button");
 				misBtn.type = "button";
 				misBtn.className = "vbtn" + (curM === "missed" ? " active-err" : "");
-				misBtn.textContent = "✗ Missed (FN)";
+				misBtn.textContent = "✗ No, model missed it";
+				misBtn.title = "None of the model canonical labels above captures this concept (False Negative)";
 				misBtn.addEventListener("click", () => setBlindMatch(s.sample_id, c, "missed"));
 				mgrp.appendChild(misBtn);
 
