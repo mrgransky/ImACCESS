@@ -242,7 +242,7 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
 	.meta b { color: var(--text); }
 	.badge { display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 11px; font-weight: 700; background: #334155; color: #e2e8f0; margin-right: 6px; }
 	.badge.tail { background: #7c2d12; color: #fed7aa; }
-	.badge.body { background: #1e3a8a; color: #bfdbfe; }
+	.badge.body { background: #713f12; color: #fef08a; }
 	.badge.head { background: #14532d; color: #bbf7d0; }
 	.badge.stage1 { background: #4c1d95; color: #ddd6fe; }
 	.badge.stage2 { background: #065f46; color: #a7f3d0; }
@@ -782,7 +782,7 @@ VIZ_HTML_TEMPLATE = r"""<!DOCTYPE html>
 	.badge.src-vlm { background: #4c1d95; color: #ddd6fe; }
 	.badge.src-both { background: #065f46; color: #a7f3d0; }
 	.badge.tail { background: #7c2d12; color: #fed7aa; }
-	.badge.body { background: #1e3a8a; color: #bfdbfe; }
+	.badge.body { background: #713f12; color: #fef08a; }
 	.badge.head { background: #14532d; color: #bbf7d0; }
 	.section-card { background: #0f172a; border: 1px solid #334155; border-radius: 8px; padding: 16px 18px; margin-bottom: 18px; }
 	.section-title { display: flex; justify-content: space-between; align-items: center; font-size: 17px; font-weight: 700; color: #f8fafc; margin-bottom: 14px; }
@@ -804,7 +804,7 @@ VIZ_HTML_TEMPLATE = r"""<!DOCTYPE html>
 	mark.hl-llm { background: #1e3a8a; color: #bfdbfe; border: 1px solid #3b82f6; }
 	mark.hl-vlm { background: #4c1d95; color: #ddd6fe; border: 1px solid #8b5cf6; }
 	mark.tier-head { border-bottom: 3px solid #22c55e; }
-	mark.tier-body { border-bottom: 3px solid #3b82f6; }
+	mark.tier-body { border-bottom: 3px solid #facc15; }
 	mark.tier-tail { border-bottom: 3px solid #f97316; }
 	.empty-msg { font-size: 14px; color: var(--muted); font-style: italic; }
 	.hint { font-size: 13px; color: var(--muted); margin-top: 8px; }
