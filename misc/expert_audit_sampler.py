@@ -757,15 +757,18 @@ VIZ_HTML_TEMPLATE = r"""<!DOCTYPE html>
 	.badge.src-llm { background: #1e3a8a; color: #bfdbfe; }
 	.badge.src-vlm { background: #4c1d95; color: #ddd6fe; }
 	.badge.src-both { background: #065f46; color: #a7f3d0; }
-	.section-card { background: #0f172a; border: 1px solid #334155; border-radius: 8px; padding: 14px 16px; margin-bottom: 16px; }
-	.section-title { display: flex; justify-content: space-between; align-items: center; font-size: 15px; font-weight: 700; color: #f8fafc; margin-bottom: 12px; }
-	.raw-union-list { display: flex; flex-wrap: wrap; gap: 8px; }
-	.raw-union-pill { display: inline-flex; align-items: center; gap: 7px; padding: 5px 10px; border-radius: 999px; font-size: 13px; background: #1e293b; color: #e2e8f0; border: 1px solid #475569; }
-	.raw-union-pill .badge { margin-right: 0; font-size: 10px; padding: 2px 7px; }
-	.canon-list { display: flex; flex-wrap: wrap; gap: 8px; }
-	.canon-pill { display: inline-block; padding: 6px 12px; border-radius: 8px; font-size: 14px; font-weight: 600; background: #1e293b; color: #f8fafc; border: 1px solid #334155; border-left: 3px solid var(--accent); }
-	.empty-msg { font-size: 13px; color: var(--muted); font-style: italic; }
-	.hint { font-size: 12px; color: var(--muted); margin-top: 8px; }
+	.section-card { background: #0f172a; border: 1px solid #334155; border-radius: 8px; padding: 16px 18px; margin-bottom: 18px; }
+	.section-title { display: flex; justify-content: space-between; align-items: center; font-size: 17px; font-weight: 700; color: #f8fafc; margin-bottom: 14px; }
+	.raw-subrows { display: flex; flex-direction: column; gap: 12px; }
+	.raw-subrow { display: flex; align-items: flex-start; gap: 10px; flex-wrap: wrap; background: #1e293b; border: 1px solid #334155; border-radius: 8px; padding: 10px 12px; }
+	.raw-subrow-hdr { min-width: 96px; padding-top: 4px; }
+	.raw-subrow-hdr .badge { font-size: 12px; padding: 4px 10px; margin-right: 0; }
+	.raw-union-list { display: flex; flex-wrap: wrap; gap: 8px; flex: 1; }
+	.raw-union-pill { display: inline-block; padding: 6px 12px; border-radius: 999px; font-size: 15px; font-weight: 500; background: #0f172a; color: #f1f5f9; border: 1px solid #475569; }
+	.canon-list { display: flex; flex-wrap: wrap; gap: 10px; }
+	.canon-pill { display: inline-block; padding: 8px 14px; border-radius: 8px; font-size: 16px; font-weight: 600; background: #1e293b; color: #f8fafc; border: 1px solid #334155; border-left: 4px solid var(--accent); }
+	.empty-msg { font-size: 14px; color: var(--muted); font-style: italic; }
+	.hint { font-size: 13px; color: var(--muted); margin-top: 8px; }
 </style>
 </head>
 <body>
@@ -799,7 +802,7 @@ VIZ_HTML_TEMPLATE = r"""<!DOCTYPE html>
 				<span>Multimodal Raw Union</span>
 				<span class="badge" id="rawUnionCount">0</span>
 			</div>
-			<div class="raw-union-list" id="rawUnionBox"></div>
+			<div class="raw-subrows" id="rawUnionBox"></div>
 		</div>
 
 		<div class="section-card">
@@ -894,11 +897,21 @@ function renderRawUnion(rawLlm, rawVlm) {
 		box.innerHTML = `<span class="empty-msg">(none)</span>`;
 		return;
 	}
-	box.innerHTML = items.map(item => {
-		const srcLabel = item.inLlm && item.inVlm ? "LLM+VLM" : (item.inLlm ? "LLM" : "VLM");
-		const srcCls = item.inLlm && item.inVlm ? "src-both" : (item.inLlm ? "src-llm" : "src-vlm");
-		return `<span class="raw-union-pill"><span>${escapeHtml(item.label)}</span><span class="badge ${srcCls}">${srcLabel}</span></span>`;
-	}).join("");
+	const groups = [
+		{ label: "LLM & VLM", cls: "src-both", items: items.filter(it => it.inLlm && it.inVlm) },
+		{ label: "LLM",       cls: "src-llm",  items: items.filter(it => it.inLlm && !it.inVlm) },
+		{ label: "VLM",       cls: "src-vlm",  items: items.filter(it => !it.inLlm && it.inVlm) },
+	];
+	box.innerHTML = groups
+		.filter(g => g.items.length > 0)
+		.map(g => `
+			<div class="raw-subrow">
+				<div class="raw-subrow-hdr"><span class="badge ${g.cls}">${g.label}</span></div>
+				<div class="raw-union-list">
+					${g.items.map(it => `<span class="raw-union-pill">${escapeHtml(it.label)}</span>`).join("")}
+				</div>
+			</div>
+		`).join("");
 }
 
 function render() {
