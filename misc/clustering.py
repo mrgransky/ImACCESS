@@ -2622,6 +2622,16 @@ _AUG_TERMINAL_FACILITY_NOUNS = frozenset({
 	'station', 'lighthouse', 'bridge', 'airport', 'airfield', 'hospital',
 	'dam', 'reservoir', 'harbor', 'harbour', 'tower', 'building', 'church', 'base', 'plant',
 })
+# Pure spatial / viewpoint / facet nouns whose standalone head embedding pulls unrelated
+# domains together in Step 3 ('Mosquito front' + 'Rheims Front', 'barnacle interior' + 'engine interior').
+# Kept as 2-token compound heads in Step 3 and blocked as bare 1-word virtual hypernyms in Step 6.
+_AUG_FACET_HEADS = frozenset({
+	'front', 'back', 'rear', 'side', 'top', 'bottom', 'end', 'edge', 'corner',
+	'view', 'scene', 'angle', 'interior', 'exterior', 'surface', 'foreground',
+	'background', 'detail', 'left', 'spot', 'level',
+})
+_AUG_FACET_MODIFIER_SKIP = frozenset({'the', 'a', 'an', 'of', 'in', 'on', 'at', 'to', 'and', 'or'})
+_VIRTUAL_FACET_BLOCKLIST = _AUG_FACET_HEADS | frozenset({'right', 'line', 'part', 'piece'})
 
 _AUG_APPOSITIVE_TITLES = frozenset({
 	'ambassador', 'ambassadors', 'consul', 'diplomat', 'president', 'general',
@@ -2765,8 +2775,12 @@ def _aug_extract_base_pairs(raw_pairs: List[Tuple[str, str]]) -> Tuple[List[Tupl
 
 	return hp_pairs, is_fac_initial
 
-def _aug_head_from_pairs(hp_pairs: List[Tuple[str, str]], raw_fallback: str) -> Tuple[str, Optional[str]]:
-	"""Resolve head token (keeping 1-3 letter + number or slash-unit compounds) and optional compound surface."""
+def _aug_head_from_pairs(
+	hp_pairs: List[Tuple[str, str]],
+	raw_fallback: str,
+	raw_pairs: Optional[List[Tuple[str, str]]] = None,
+) -> Tuple[str, Optional[str]]:
+	"""Resolve head token (keeping 1-3 letter + number, slash-unit, or 2-token facet compounds) and optional compound surface."""
 	if not hp_pairs:
 		return raw_fallback, None
 	last_rt, last_nt = hp_pairs[-1]
@@ -2785,6 +2799,27 @@ def _aug_head_from_pairs(hp_pairs: List[Tuple[str, str]], raw_fallback: str) -> 
 			clean_prev = _AUG_TRAILING_PUNCT.sub('', prev_rt) or prev_rt
 			clean_last = _AUG_TRAILING_PUNCT.sub('', last_rt) or last_rt
 			return f"{prev_nt}{last_nt}", f"{clean_prev} {clean_last}"
+	facet_stem = last_nt if last_nt in _AUG_FACET_HEADS else _stem_token(last_nt)
+	if facet_stem in _AUG_FACET_HEADS:
+		if len(hp_pairs) >= 2:
+			prev_rt, prev_nt = hp_pairs[-2]
+			if prev_nt and prev_nt not in _CORE_PREPOSITIONS and prev_nt not in _AUG_FACET_MODIFIER_SKIP:
+				clean_prev = _AUG_TRAILING_PUNCT.sub('', prev_rt) or prev_rt
+				clean_last = _AUG_TRAILING_PUNCT.sub('', last_rt) or last_rt
+				return f"{prev_nt} {facet_stem}", f"{clean_prev} {clean_last}"
+		if len(hp_pairs) == 1 and raw_pairs and len(raw_pairs) >= 3 and raw_pairs[1][1] == 'of':
+			obj_idx = 2
+			while obj_idx < len(raw_pairs) and raw_pairs[obj_idx][1] in _AUG_FACET_MODIFIER_SKIP:
+				obj_idx += 1
+			if obj_idx < len(raw_pairs) and raw_pairs[obj_idx][1] not in _CORE_PREPOSITIONS:
+				end_idx = obj_idx
+				while end_idx + 1 < len(raw_pairs) and raw_pairs[end_idx + 1][1] not in _CORE_PREPOSITIONS:
+					end_idx += 1
+				obj_rt, obj_nt = raw_pairs[end_idx]
+				if obj_nt and obj_nt not in _CORE_PREPOSITIONS and obj_nt not in _AUG_FACET_MODIFIER_SKIP:
+					clean_obj = _AUG_TRAILING_PUNCT.sub('', obj_rt) or obj_rt
+					clean_last = _AUG_TRAILING_PUNCT.sub('', last_rt) or last_rt
+					return f"{obj_nt} {facet_stem}", f"{clean_obj} {clean_last}"
 	return last_nt, None
 
 def _aug_appositive_fallback(
@@ -2835,7 +2870,7 @@ def _extract_single_syntactic_head(
 		return [clean], clean
 
 	hp_pairs, is_fac = _aug_extract_base_pairs(raw_pairs)
-	h, _ = _aug_head_from_pairs(hp_pairs, raw_pairs[-1][1])
+	h, _ = _aug_head_from_pairs(hp_pairs, raw_pairs[-1][1], raw_pairs=raw_pairs)
 
 	app = _aug_appositive_fallback(hp_pairs, h, is_fac, known_vocab, raw_head_counts, untitled_head_counts)
 	if app is not None:
@@ -2879,7 +2914,7 @@ def _extract_syntactic_head_tokens(
 			surface_counts[nt][clean_rt] += 1
 
 		hp_pairs, is_fac_initial = _aug_extract_base_pairs(raw_pairs)
-		h_raw, comp_surface = _aug_head_from_pairs(hp_pairs, raw_pairs[-1][1])
+		h_raw, comp_surface = _aug_head_from_pairs(hp_pairs, raw_pairs[-1][1], raw_pairs=raw_pairs)
 		if comp_surface is not None:
 			surface_counts[h_raw][comp_surface] += 1
 
@@ -6185,15 +6220,18 @@ def _gate_virtual_by_similarity(
 	abs_floor: float, # min acceptable virtual-label similarity
 	vh_info: Dict,
 	virtual_rejections: Counter,
+	max_dist_ratio: Optional[float] = 5.0, # max cosine-distance ratio (1 - v) / (1 - best_real)
+	dist_ratio_min_gap: float = 0.08, # require meaningful absolute cosine drop before dist_ratio fires
 ) -> Tuple[Optional[str], np.ndarray, str]:
 	"""
-	A virtual is a SUMMARY of the cluster. 
-	If its embedding is far from the centroid compared with
-	the best real member, drop it and let a real member win.
-	Returns (virtual_hypernym or None, similarities, rejection_tag). 
+	A virtual is a SUMMARY of the cluster.
+	If its embedding is far from the centroid compared with the best real member
+	(either by relative similarity ratio, absolute floor, or cosine-distance ratio
+	when a real member sits tightly on the centroid), drop it and let a real member win.
+	Returns (virtual_hypernym or None, similarities, rejection_tag).
 	The tag is '' if nothing was rejected.
 	"""
-	if virtual_hypernym is None or min_sim_ratio is None:
+	if virtual_hypernym is None or (min_sim_ratio is None and max_dist_ratio is None):
 		return virtual_hypernym, similarities, ""
 
 	# highest centroid similarity among the original labels
@@ -6203,30 +6241,40 @@ def _gate_virtual_by_similarity(
 	sim = float(similarities[cluster_size])
 
 	ratio = sim / max(best_real, 1e-12)
+	gap = best_real - sim
+	dist_ratio = (1.0 - sim) / max(1.0 - best_real, 1e-4)
 
-	if ratio >= min_sim_ratio and sim >= abs_floor:
+	ratio_fail = (min_sim_ratio is not None) and (ratio < min_sim_ratio)
+	abs_fail = sim < abs_floor
+	dist_fail = (
+		(max_dist_ratio is not None)
+		and (gap > dist_ratio_min_gap)
+		and (dist_ratio >= max_dist_ratio)
+	)
+
+	if not (ratio_fail or abs_fail or dist_fail):
 		return virtual_hypernym, similarities, ""
 
-	reason = (
-		f"sim ratio {ratio:.2f} < {min_sim_ratio}"
-		if ratio < min_sim_ratio
-		else f"abs sim {sim:.3f} < {abs_floor}"
-	)
+	if ratio_fail:
+		reason = f"sim ratio {ratio:.2f} < {min_sim_ratio}"
+		virtual_rejections['similarity_ratio'] += 1
+	elif abs_fail:
+		reason = f"abs sim {sim:.3f} < {abs_floor}"
+		virtual_rejections['similarity_ratio'] += 1
+	else:
+		reason = f"dist ratio {dist_ratio:.1f}x >= {max_dist_ratio}x (gap {gap:.3f} > {dist_ratio_min_gap})"
+		virtual_rejections['distance_ratio'] += 1
 
 	vh_info['note'] += (
 		f" | rejected: {reason} "
-    f"(virtual {sim:.3f} vs best member {best_real:.3f})"
-  )
-
-	virtual_rejections['similarity_ratio'] += 1
+		f"(virtual {sim:.3f} vs best member {best_real:.3f})"
+	)
 
 	tag = (
 		f"[REJECTED VIRTUAL] "
 		f"{repr(virtual_hypernym):<25}"
 		f"{reason} "
 		f"(virtual={sim:.5f}, best_real={best_real:.5f})"
-		# f"sim ratio {ratio:.5f} < {min_sim_ratio}"
-		# f" or abs sim: {sim:.5f} < {abs_floor}"
 	)
 
 	return None, similarities[:cluster_size], tag
@@ -6693,9 +6741,11 @@ def assign_canonical_labels(
 	debug_json_path: Optional[str] = None,
 	shared_calibration_names: Optional[List[str]] = None,
 	encode_prompt: Optional[str] = None,
-	shared_threshold: float = 0.70,
-	virtual_min_sim_ratio: Optional[float] = 0.60, # relative drop threshold (e.g. 0.60)
+	shared_threshold: float = 0.82,
+	virtual_min_sim_ratio: Optional[float] = 0.80, # relative drop threshold
 	virtual_abs_sim: float = 0.72, # absolute floor aligned with shared_threshold buffer
+	virtual_max_dist_ratio: Optional[float] = 5.0, # max cosine-distance ratio (1 - v) / (1 - best_real)
+	virtual_dist_ratio_min_gap: float = 0.08, # min absolute cosine gap for distance-ratio gate
 	min_distinct_concepts: int = 2,
 	feature_space_augmentation: Optional[Dict[str, Any]] = None,
 	verbose: bool = False,
@@ -6830,8 +6880,10 @@ def assign_canonical_labels(
 		print(f"[CANONICAL SELECTION]")
 		print(f"  ├─ df: {df.shape} {list(df.columns)}")
 		print(f"  ├─ X:  {X.shape}")
+		print(f"  ├─ shared_threshold      {shared_threshold}")
 		print(f"  ├─ virtual_min_sim_ratio {virtual_min_sim_ratio}")
 		print(f"  ├─ virtual_abs_sim       {virtual_abs_sim}")
+		print(f"  ├─ virtual_max_dist_ratio {virtual_max_dist_ratio} (min_gap={virtual_dist_ratio_min_gap})")
 		print(f"  ├─ min_distinct_concepts {min_distinct_concepts}")
 		print(f"  ├─ Frequency dict has    {len(original_label_counts)} labels")
 		print(f"  ├─ Total label instances {sum(original_label_counts.values())}")
@@ -6930,11 +6982,15 @@ def assign_canonical_labels(
 
 	def _core_rejection(core: List[str]) -> Optional[str]:
 		"""Why a synthesised head can never be a canonical: bare numeral / Roman numeral / single letter,
-		a version marker ('Mk', 'Ausf'), a 2-letter fragment, or a corporate suffix. Alphanumeric designations ('He 111', 'C-82') stay valid."""
+		a version marker ('Mk', 'Ausf'), a 2-letter fragment, a corporate suffix, or a bare spatial/viewpoint
+		facet word ('front', 'interior', 'view', 'scene', 'line', etc.; multi-word phrases like 'western front'
+		or 'aerial view' stay valid). Alphanumeric designations ('He 111', 'C-82') stay valid."""
 		if all(_is_version_token(t) or t in _VERSION_MARKERS for t in core):
 			return 'numeral_or_letter'
 		if all(t in _LEGAL_SUFFIXES for t in core):
 			return 'corporate_suffix'
+		if len(core) == 1 and (core[0] in _VIRTUAL_FACET_BLOCKLIST or _stem_token(core[0]) in _VIRTUAL_FACET_BLOCKLIST):
+			return 'generic_facet_head'
 		if len(re.sub(r'[^a-z]', '', ''.join(core))) < 3 and not any(ch.isdigit() for t in core for ch in t):
 			return 'too_short'
 		return None
@@ -7386,6 +7442,8 @@ def assign_canonical_labels(
 			abs_floor=virtual_abs_sim,
 			vh_info=vh_info,
 			virtual_rejections=virtual_rejections,
+			max_dist_ratio=virtual_max_dist_ratio,
+			dist_ratio_min_gap=virtual_dist_ratio_min_gap,
 		)
 		candidates, virtual_flags = _build_candidate_pool(cluster_texts, virtual_hypernym)
 
@@ -7563,6 +7621,9 @@ def assign_canonical_labels(
 			min_support=MIN_SUPPORT,
 			virtual_gates={
 				'min_sim_ratio': virtual_min_sim_ratio,
+				'abs_sim_floor': virtual_abs_sim,
+				'max_dist_ratio': virtual_max_dist_ratio,
+				'dist_ratio_min_gap': virtual_dist_ratio_min_gap,
 				'min_distinct_concepts': MIN_DISTINCT_CONCEPTS,
 				'rejections': dict(virtual_rejections),
 			},

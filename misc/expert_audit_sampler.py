@@ -17,11 +17,13 @@ Implements a strict 2-STAGE BLIND PROTOCOL to eliminate anchoring bias on Recall
 					against the revealed canonical label set.
 
 Outputs inside `--out_dir`:
-	- images/H4_001.jpg ...     (resized thumbnails, ~15 MB total for 200 images)
-	- annotate.html             (zero-server offline browser UI with localStorage
-															 auto-save and 1-click JSON/CSV export)
-	- annotator_template.csv    (spreadsheet fallback)
-	- sample_manifest.json      (full provenance, tier, and source attribution)
+	- images/H4_001.jpg ...              (resized thumbnails, ~15 MB total for 200 images)
+	- annotate_x_<N>_samples.html        (zero-server offline 2-stage blind annotation UI
+	                                      with localStorage auto-save and 1-click JSON/CSV export)
+	- visualize_x_<N>_samples.html       (zero-server offline visualization UI with image,
+	                                      title/description, raw LLM/VLM, and canonical labels)
+	- annotator_template.csv             (spreadsheet fallback)
+	- sample_manifest.json               (full provenance, tier, and source attribution)
 
 Usage (Roihu):
 	# Remove old pack cleanly
@@ -43,7 +45,7 @@ import json
 import math
 import os
 from collections import Counter
-from typing import Any, Dict, List
+from typing import Any, Dict, List, Tuple
 
 import numpy as np
 import pandas as pd
@@ -724,12 +726,282 @@ window.addEventListener("DOMContentLoaded", () => {
 </html>
 """
 
+VIZ_HTML_TEMPLATE = r"""<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>HISTORY-X4 Pseudo-Label Visualizer</title>
+<style>
+	:root { --bg: #0f172a; --card: #1e293b; --muted: #94a3b8; --text: #f1f5f9; --accent: #38bdf8; }
+	* { box-sizing: border-box; font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif; }
+	body { margin: 0; background: var(--bg); color: var(--text); }
+	header { position: sticky; top: 0; z-index: 10; background: #020617; border-bottom: 1px solid #334155; padding: 12px 20px; display: flex; flex-wrap: wrap; gap: 12px; align-items: center; justify-content: space-between; }
+	.brand { font-weight: 700; font-size: 16px; color: var(--accent); }
+	.progress { font-size: 13px; color: var(--muted); }
+	.controls { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+	select, button { background: #334155; color: var(--text); border: 1px solid #475569; border-radius: 6px; padding: 7px 12px; font-size: 13px; font-weight: 600; cursor: pointer; }
+	select { background: #0f172a; font-weight: 500; }
+	button:hover:not(:disabled) { background: #475569; }
+	button:disabled { opacity: 0.45; cursor: not-allowed; }
+	main { max-width: 1280px; margin: 18px auto; padding: 0 16px 60px; display: grid; grid-template-columns: 1.05fr 1fr; gap: 18px; }
+	@media (max-width: 900px) { main { grid-template-columns: 1fr; } }
+	.panel { background: var(--card); border: 1px solid #334155; border-radius: 10px; padding: 16px; }
+	.img-wrap { text-align: center; background: #020617; border-radius: 8px; padding: 8px; min-height: 360px; display: flex; align-items: center; justify-content: center; }
+	.img-wrap img { max-width: 100%; max-height: 540px; border-radius: 4px; object-fit: contain; }
+	.meta { margin-top: 12px; font-size: 13.5px; line-height: 1.55; color: #cbd5e1; }
+	.meta b { color: var(--text); }
+	.meta a { color: var(--accent); text-decoration: none; font-size: 12px; }
+	.meta a:hover { text-decoration: underline; }
+	.badge { display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 11px; font-weight: 700; background: #334155; color: #e2e8f0; margin-right: 6px; }
+	.badge.tail { background: #7c2d12; color: #fed7aa; }
+	.badge.body { background: #1e3a8a; color: #bfdbfe; }
+	.badge.head { background: #14532d; color: #bbf7d0; }
+	.section-card { background: #0f172a; border: 1px solid #334155; border-radius: 8px; padding: 12px 14px; margin-bottom: 14px; }
+	.section-title { display: flex; justify-content: space-between; align-items: center; font-size: 14px; font-weight: 700; color: #f8fafc; margin-bottom: 10px; }
+	.pill-list { display: flex; flex-wrap: wrap; gap: 6px; }
+	.raw-pill { display: inline-block; padding: 4px 10px; border-radius: 999px; font-size: 12.5px; background: #1e293b; color: #e2e8f0; border: 1px solid #475569; }
+	.canon-row { display: flex; justify-content: space-between; align-items: center; gap: 8px; background: #1e293b; border: 1px solid #334155; border-left: 3px solid var(--accent); border-radius: 7px; padding: 8px 10px; margin-bottom: 7px; }
+	.canon-name { font-size: 14px; font-weight: 700; color: #f8fafc; }
+	.empty-msg { font-size: 13px; color: var(--muted); font-style: italic; }
+	.hint { font-size: 11.5px; color: var(--muted); margin-top: 8px; }
+</style>
+</head>
+<body>
+<header>
+	<div>
+		<div class="brand">HISTORY-X4 Sample &amp; Pseudo-Label Visualizer</div>
+		<div class="progress" id="progressText">Loading...</div>
+	</div>
+	<div class="controls">
+		<select id="archiveFilter" onchange="applyFilters()" title="Filter by archive">
+			<option value="ALL">Archive: All</option>
+		</select>
+		<select id="tierFilter" onchange="applyFilters()" title="Filter by sample tier bucket">
+			<option value="ALL">Tier Bucket: All</option>
+		</select>
+		<button id="prevBtn" onclick="prevItem()">&larr; Prev</button>
+		<select id="jumpSelect" onchange="jumpTo(this.value)"></select>
+		<button id="nextBtn" onclick="nextItem()">Next &rarr;</button>
+	</div>
+</header>
+
+<main>
+	<section class="panel">
+		<div class="img-wrap"><img id="sampleImg" src="" alt="Historical sample" /></div>
+		<div class="meta" id="metaBox"></div>
+	</section>
+
+	<section class="panel">
+		<div class="section-card">
+			<div class="section-title">
+				<span>Raw LLM Labels</span>
+				<span class="badge" id="rawLlmCount">0</span>
+			</div>
+			<div class="pill-list" id="rawLlmBox"></div>
+		</div>
+
+		<div class="section-card">
+			<div class="section-title">
+				<span>Raw VLM Labels</span>
+				<span class="badge" id="rawVlmCount">0</span>
+			</div>
+			<div class="pill-list" id="rawVlmBox"></div>
+		</div>
+
+		<div class="section-card">
+			<div class="section-title">
+				<span>Multimodal Canonical Labels</span>
+				<span class="badge" id="canonCount">0</span>
+			</div>
+			<div id="canonBox"></div>
+		</div>
+
+		<div class="hint">Tip: Use keyboard Left (&larr;) and Right (&rarr;) arrow keys to navigate between samples.</div>
+	</section>
+</main>
+
+<script>
+const SAMPLES = __SAMPLES_JSON__;
+let filteredIndices = SAMPLES.map((_, i) => i);
+let pos = 0;
+
+function escapeHtml(str) {
+	return String(str).replace(/[&<>"']/g, m => ({ "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;" }[m]));
+}
+
+function initFilters() {
+	const archSel = document.getElementById("archiveFilter");
+	const archives = [...new Set(SAMPLES.map(s => s.archive_short))].sort();
+	archives.forEach(a => {
+		const opt = document.createElement("option");
+		opt.value = a;
+		opt.textContent = `Archive: ${a}`;
+		archSel.appendChild(opt);
+	});
+
+	const tierSel = document.getElementById("tierFilter");
+	const tiers = [...new Set(SAMPLES.map(s => s.tier_bucket))].sort();
+	tiers.forEach(t => {
+		const opt = document.createElement("option");
+		opt.value = t;
+		opt.textContent = `Tier Bucket: ${t}`;
+		tierSel.appendChild(opt);
+	});
+}
+
+function rebuildJumpSelect() {
+	const sel = document.getElementById("jumpSelect");
+	sel.innerHTML = "";
+	filteredIndices.forEach((sampleIdx, i) => {
+		const s = SAMPLES[sampleIdx];
+		const opt = document.createElement("option");
+		opt.value = i;
+		opt.textContent = `#${sampleIdx + 1} ${s.sample_id} (${s.archive_short})`;
+		sel.appendChild(opt);
+	});
+	if (filteredIndices.length > 0) {
+		sel.selectedIndex = pos;
+	}
+}
+
+function applyFilters() {
+	const arch = document.getElementById("archiveFilter").value;
+	const tier = document.getElementById("tierFilter").value;
+	filteredIndices = [];
+	SAMPLES.forEach((s, i) => {
+		if ((arch === "ALL" || s.archive_short === arch) && (tier === "ALL" || s.tier_bucket === tier)) {
+			filteredIndices.push(i);
+		}
+	});
+	pos = 0;
+	rebuildJumpSelect();
+	render();
+}
+
+function renderPills(containerId, countId, items) {
+	const box = document.getElementById(containerId);
+	const list = items || [];
+	document.getElementById(countId).textContent = list.length;
+	if (!list.length) {
+		box.innerHTML = `<span class="empty-msg">(none)</span>`;
+		return;
+	}
+	box.innerHTML = list.map(lbl => `<span class="raw-pill">${escapeHtml(lbl)}</span>`).join("");
+}
+
+function render() {
+	const prevBtn = document.getElementById("prevBtn");
+	const nextBtn = document.getElementById("nextBtn");
+	const sel = document.getElementById("jumpSelect");
+
+	if (!filteredIndices.length) {
+		document.getElementById("progressText").textContent = "0 matching samples";
+		document.getElementById("sampleImg").src = "";
+		document.getElementById("metaBox").innerHTML = `<span class="empty-msg">No samples match the selected filters.</span>`;
+		renderPills("rawLlmBox", "rawLlmCount", []);
+		renderPills("rawVlmBox", "rawVlmCount", []);
+		document.getElementById("canonCount").textContent = "0";
+		document.getElementById("canonBox").innerHTML = `<span class="empty-msg">(none)</span>`;
+		prevBtn.disabled = true;
+		nextBtn.disabled = true;
+		return;
+	}
+
+	const sampleIdx = filteredIndices[pos];
+	const s = SAMPLES[sampleIdx];
+
+	document.getElementById("progressText").textContent =
+		`Showing ${pos + 1} / ${filteredIndices.length}  (Global #${sampleIdx + 1} of ${SAMPLES.length})`;
+	if (sel.options.length === filteredIndices.length) {
+		sel.selectedIndex = pos;
+	}
+	prevBtn.disabled = pos === 0;
+	nextBtn.disabled = pos === filteredIndices.length - 1;
+
+	document.getElementById("sampleImg").src = s.rel_image_path;
+	const docLink = s.doc_url ? ` <a href="${escapeHtml(s.doc_url)}" target="_blank" rel="noopener noreferrer">[Source Record &nearr;]</a>` : "";
+	document.getElementById("metaBox").innerHTML = `
+		<div style="margin-bottom:8px;">
+			<span class="badge">${escapeHtml(s.archive_short)}</span>
+			<span class="badge">${escapeHtml(s.sample_id)}</span>
+			<span class="badge">${escapeHtml(s.tier_bucket)}</span>${docLink}
+		</div>
+		<div><b>Title:</b> ${escapeHtml(s.title || "(none)")}</div>
+		<div style="margin-top:6px;"><b>Description:</b> ${escapeHtml(s.description || "(none)")}</div>
+	`;
+
+	renderPills("rawLlmBox", "rawLlmCount", s.raw_llm);
+	renderPills("rawVlmBox", "rawVlmCount", s.raw_vlm);
+
+	const canonList = s.canonical_labels || [];
+	document.getElementById("canonCount").textContent = canonList.length;
+	const canonBox = document.getElementById("canonBox");
+	if (!canonList.length) {
+		canonBox.innerHTML = `<span class="empty-msg">(none)</span>`;
+	} else {
+		canonBox.innerHTML = canonList.map(item => `
+			<div class="canon-row">
+				<span class="canon-name">${escapeHtml(item.label)}</span>
+				<span>
+					<span class="badge ${escapeHtml(item.tier)}">${escapeHtml(item.tier)}</span>
+					<span class="badge">${escapeHtml(item.source_hint)}</span>
+				</span>
+			</div>
+		`).join("");
+	}
+}
+
+function prevItem() {
+	if (pos > 0) { pos -= 1; render(); }
+}
+
+function nextItem() {
+	if (pos < filteredIndices.length - 1) { pos += 1; render(); }
+}
+
+function jumpTo(v) {
+	pos = parseInt(v, 10) || 0;
+	render();
+}
+
+document.addEventListener("keydown", e => {
+	const tag = (document.activeElement && document.activeElement.tagName) || "";
+	if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
+	if (e.key === "ArrowLeft") prevItem();
+	if (e.key === "ArrowRight") nextItem();
+});
+
+window.addEventListener("DOMContentLoaded", () => {
+	initFilters();
+	rebuildJumpSelect();
+	render();
+});
+</script>
+</body>
+</html>
+"""
+
+def _write_html_files(out_dir: str, manifest_items: List[Dict[str, Any]]) -> Tuple[str, str]:
+	n_samples = len(manifest_items)
+	samples_json = json.dumps(manifest_items, ensure_ascii=False)
+
+	annotate_path = os.path.join(out_dir, f"annotate_x_{n_samples}_samples.html")
+	with open(annotate_path, "w", encoding="utf-8") as f:
+		f.write(HTML_TEMPLATE.replace("__SAMPLES_JSON__", samples_json))
+
+	viz_path = os.path.join(out_dir, f"visualize_x_{n_samples}_samples.html")
+	with open(viz_path, "w", encoding="utf-8") as f:
+		f.write(VIZ_HTML_TEMPLATE.replace("__SAMPLES_JSON__", samples_json))
+
+	return annotate_path, viz_path
+
 def main():
 	parser = argparse.ArgumentParser(description="Build 2-stage blind stratified expert audit package for JOCCH E1")
 	parser.add_argument("--csv_file", "-csv", type=str, default=None, help="Split CSV to sample from (e.g. ..._test.csv)")
 	parser.add_argument("--train_csv", type=str, default=None, help="Train CSV used strictly to compute Head/Body/Tail tiers")
 	parser.add_argument("--out_dir", "-o", type=str, required=True, help="Output directory for self-contained audit pack")
-	parser.add_argument("--rebuild_html_only", action="store_true", help="Rebuild annotate.html from existing <out_dir>/sample_manifest.json without re-sampling")
+	parser.add_argument("--rebuild_html_only", action="store_true", help="Rebuild annotation & visualization HTML files from existing <out_dir>/sample_manifest.json without re-sampling")
 	parser.add_argument("--n_samples", "-n", type=int, default=200)
 	parser.add_argument("--thumb_max_side", type=int, default=768)
 	parser.add_argument("--seed", type=int, default=42)
@@ -740,10 +1012,8 @@ def main():
 		assert os.path.exists(manifest_path), f"Manifest not found: {manifest_path}"
 		with open(manifest_path, "r", encoding="utf-8") as f:
 			manifest_items = json.load(f)
-		html_path = os.path.join(args.out_dir, "annotate.html")
-		with open(html_path, "w", encoding="utf-8") as f:
-			f.write(HTML_TEMPLATE.replace("__SAMPLES_JSON__", json.dumps(manifest_items, ensure_ascii=False)))
-		print(f"[OK] Rebuilt {html_path} ({len(manifest_items)} samples) from {manifest_path}")
+		annotate_path, viz_path = _write_html_files(args.out_dir, manifest_items)
+		print(f"[OK] Rebuilt {annotate_path} and {viz_path} ({len(manifest_items)} samples) from {manifest_path}")
 		return
 
 	assert args.csv_file and args.train_csv, "--csv_file and --train_csv are required unless --rebuild_html_only is set."
@@ -838,9 +1108,7 @@ def main():
 
 	pd.DataFrame(csv_rows).to_csv(os.path.join(args.out_dir, "annotator_template.csv"), index=False)
 
-	html_out = HTML_TEMPLATE.replace("__SAMPLES_JSON__", json.dumps(manifest_items, ensure_ascii=False))
-	with open(os.path.join(args.out_dir, "annotate.html"), "w", encoding="utf-8") as f:
-		f.write(html_out)
+	annotate_path, viz_path = _write_html_files(args.out_dir, manifest_items)
 
 	ds_summary = Counter(x["archive_short"] for x in manifest_items)
 	tb_summary = Counter(x["tier_bucket"] for x in manifest_items)
@@ -856,7 +1124,8 @@ def main():
 	print(f"  ├─ Samples by tier bucket  : {dict(tb_summary)}")
 	print(f"  ├─ Labels by tier          : {dict(lbl_tier_summary)}")
 	print(f"  ├─ Labels by source hint   : {dict(lbl_src_summary)}")
-	print(f"  └─ Open {os.path.join(args.out_dir, 'annotate.html')} in any browser.")
+	print(f"  ├─ Annotate UI             : {annotate_path}")
+	print(f"  └─ Visualize UI            : {viz_path}")
 	print("=" * 88)
 
 if __name__ == "__main__":

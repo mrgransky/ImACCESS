@@ -3007,6 +3007,7 @@ def basic_clean(txt: str):
 		r'The original finding aid described this item as:',
 		r"This photograph includes the following: ",
 		r'Format: Digital Accession Only',
+		r'Format: Slide Architect: ',
 		r"this photograph is a view of ",
 		r"View of bottom, showing ",
 		r"Steinheimer note",

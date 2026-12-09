@@ -1,4 +1,3 @@
-#!/usr/bin/env python3
 """
 Expert Pseudo-Label Quality Metrics & Inter-Annotator Agreement (JOCCH E1)
 ===========================================================================
@@ -7,23 +6,23 @@ Supports the 2-stage blind protocol (`protocol == '2stage_blind_v2'`) AND
 legacy single-stage exports.
 
 Computes and prints comprehensive debugging diagnostics:
-  1. Per-annotator completion audit & individual precision/recall summaries
-  2. Inter-Annotator Agreement (IAA):
-     - Pairwise Cohen's kappa (binary Correct vs. Error, and 5-class taxonomy)
-     - Multi-annotator Fleiss' kappa & Krippendorff's alpha (nominal)
-     - Concrete disagreement examples (for optional adjudication)
-  3. Micro & macro Precision (with 95% bootstrap CIs), stratified by:
-     - Overall, Frequency Tier (Head/Body/Tail), Source (LLM/VLM/LLM+VLM), Archive
-  4. Unanchored Blind Recall & F1 (from locked Stage-1 independent concepts:
-     `covered / (covered + missed)` per annotator & aggregated, with 95% CIs)
-  5. Evidence provenance breakdown (Image-visible vs. Metadata-only vs. Both)
-  6. Residual Error Taxonomy counts, percentages, concrete examples, & LaTeX table
+	1. Per-annotator completion audit & individual precision/recall summaries
+	2. Inter-Annotator Agreement (IAA):
+		 - Pairwise Cohen's kappa (binary Correct vs. Error, and 5-class taxonomy)
+		 - Multi-annotator Fleiss' kappa & Krippendorff's alpha (nominal)
+		 - Concrete disagreement examples (for optional adjudication)
+	3. Micro & macro Precision (with 95% bootstrap CIs), stratified by:
+		 - Overall, Frequency Tier (Head/Body/Tail), Source (LLM/VLM/LLM+VLM), Archive
+	4. Unanchored Blind Recall & F1 (from locked Stage-1 independent concepts:
+		 `covered / (covered + missed)` per annotator & aggregated, with 95% CIs)
+	5. Evidence provenance breakdown (Image-visible vs. Metadata-only vs. Both)
+	6. Residual Error Taxonomy counts, percentages, concrete examples, & LaTeX table
 
 Usage:
-    python misc/expert_audit_metrics.py \
-        --manifest expert_audit_pack/sample_manifest.json \
-        --annotations audit_farid.json audit_elina.json audit_sanna.json \
-        --out_json expert_audit_results.json
+		python misc/expert_audit_metrics.py \
+				--manifest expert_audit_pack/sample_manifest.json \
+				--annotations audit_farid.json audit_elina.json audit_sanna.json \
+				--out_json expert_audit_results.json
 """
 
 import argparse

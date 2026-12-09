@@ -89,7 +89,6 @@ herself
 itself
 themselves
 what
-whom
 these
 those
 am
@@ -148,7 +147,6 @@ would
 might
 several
 already
-bldg
 other
 another
 'll
@@ -163,7 +161,6 @@ abst
 accordance
 according
 accordingly
-across
 act
 actually
 ad
@@ -245,7 +242,6 @@ biol
 bottom
 brief
 briefly
-broadside
 buy
 c'mon
 c's
@@ -266,12 +262,10 @@ con
 consequently
 copy
 corresponding
-could
 could've
 couldn
 couldn't
 couldnt
-cry
 currently
 dare
 daren't
@@ -573,7 +567,6 @@ nos
 noted
 nothing
 notwithstanding
-novel
 now
 nowhere
 null
@@ -585,7 +578,6 @@ okay
 older
 oldest
 omitted
-once
 one
 one's
 ones
@@ -746,7 +738,6 @@ there're
 there's
 there've
 thereafter
-thereby
 thered
 therefore
 therein
@@ -774,7 +765,6 @@ third
 thirty
 thorough
 thoroughly
-those
 thou
 though
 thoughh
@@ -906,8 +896,6 @@ youll
 younger
 youngest
 youre
-yours
-yourselves
 youve
 zero
 miscellaneous items
@@ -915,8 +903,6 @@ miscellaneous
 national arch
 misc
 item
-okla
-housten
 background
 foreground
 image
@@ -937,13 +923,10 @@ sse
 ssw
 down
 downstream
-right
 left
 unidentified
 perfect
 view
-Tierods
-Cote de Chercq
 looking e
 looking s
 looking w
@@ -981,7 +964,6 @@ southwestern
 northwestern
 northeastern
 upper
-lower
 uppermost
 lowermost
 easternmost
@@ -992,14 +974,9 @@ northern
 southern
 eastern
 western
-palmtree
-beverly hill
-clevland
-boyleston
 photog
 chev
 rare
-te hachapi
 hour
 minute
 time
@@ -1030,7 +1007,6 @@ overview
 viewpoint
 perspective
 portion
-open
 direction
 upward
 downward
@@ -1045,7 +1021,6 @@ coco-cola
 january
 february
 april
-may
 maj
 june
 july
@@ -1056,7 +1031,6 @@ november
 december
 frontal
 hyrib
-rune
 damung
 decca air lines
 luoye
@@ -1066,48 +1040,19 @@ sparthree
 hellograph
 list
 sabonne
-Sarre l'Isle
 samaritaine
 Diagoras
-Zaragoza y Alicante
-Zaragoza y a Alicante
-Abaa Gouyevouille
-Hemincourt
 Hawaii Photog
 class
 classes
-Coubles France
-Finisterre France
-Kaplisse France
-Wattrelos France
-Mondidier
-Pauvillers
 Rookpile
-near Aguirre
-Piedra, Ill.
-St. Lazaire
-St. Martrons
-Saint Linaire
-town of Pimea
-Spencerfield Maine
-spicerfield mass
-Spencer, Mass
-Philadephia
-Yarrowskoye Russia
-Sahakjarvi
-pt hopkinsville
-pt hopewell
-pt hoffmanville ga
-boston glaze mass
-Asansul
-Höforsen
 haolin
-Valencourt
 Sleyt Gakotivm
 Scierre
 Pronlerre
 Orna
-Jernettejanvier
+Jernette
+janvier
 fevrier
 février
 mars
@@ -1122,11 +1067,6 @@ octobre
 novembre
 decembre
 décembre
-printemps
-été
-ete
-automne
-hiver
 januar
 jänner
 februar
@@ -1136,11 +1076,6 @@ juni
 juli
 oktober
 dezember
-frühling
-fruhling
-sommer
-herbst
-winter
 gennaio
 febbraio
 marzo
@@ -1151,7 +1086,6 @@ luglio
 agosto
 settembre
 ottobre
-novembre
 dicembre
 enero
 febrero
@@ -1164,11 +1098,6 @@ setiembre
 octubre
 noviembre
 diciembre
-primavera
-verano
-otoño
-otono
-invierno
 januari
 februari
 maart
@@ -1617,8 +1546,6 @@ Guglielmo Marconi
 Guido Lorenzotti
 Gus Cook
 Gustav Langanke
-Gustav Off
-Gustav Por
 Guy Gibson
 Guy Lombardo
 Gyula Gömbös
@@ -2356,4 +2283,8 @@ Xavier Cugat
 Yasuhiro Nakasone
 Yong-tae Pyon
 Zelda Parks
-St. Feliu de Pallarols
+front
+rear
+scene
+pair
+set
