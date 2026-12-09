@@ -757,6 +757,9 @@ VIZ_HTML_TEMPLATE = r"""<!DOCTYPE html>
 	.badge.src-llm { background: #1e3a8a; color: #bfdbfe; }
 	.badge.src-vlm { background: #4c1d95; color: #ddd6fe; }
 	.badge.src-both { background: #065f46; color: #a7f3d0; }
+	.badge.tail { background: #7c2d12; color: #fed7aa; }
+	.badge.body { background: #1e3a8a; color: #bfdbfe; }
+	.badge.head { background: #14532d; color: #bbf7d0; }
 	.section-card { background: #0f172a; border: 1px solid #334155; border-radius: 8px; padding: 16px 18px; margin-bottom: 18px; }
 	.section-title { display: flex; justify-content: space-between; align-items: center; font-size: 17px; font-weight: 700; color: #f8fafc; margin-bottom: 14px; }
 	.raw-subrows { display: flex; flex-direction: column; gap: 12px; }
@@ -766,7 +769,8 @@ VIZ_HTML_TEMPLATE = r"""<!DOCTYPE html>
 	.raw-union-list { display: flex; flex-wrap: wrap; gap: 8px; flex: 1; }
 	.raw-union-pill { display: inline-block; padding: 6px 12px; border-radius: 999px; font-size: 15px; font-weight: 500; background: #0f172a; color: #f1f5f9; border: 1px solid #475569; }
 	.canon-list { display: flex; flex-wrap: wrap; gap: 10px; }
-	.canon-pill { display: inline-block; padding: 8px 14px; border-radius: 8px; font-size: 16px; font-weight: 600; background: #1e293b; color: #f8fafc; border: 1px solid #334155; border-left: 4px solid var(--accent); }
+	.canon-pill { display: inline-flex; align-items: center; gap: 8px; padding: 8px 14px; border-radius: 8px; font-size: 16px; font-weight: 600; background: #1e293b; color: #f8fafc; border: 1px solid #334155; border-left: 4px solid var(--accent); }
+	.canon-pill .badge { margin-right: 0; font-size: 11px; padding: 2px 8px; }
 	.empty-msg { font-size: 14px; color: var(--muted); font-style: italic; }
 	.hint { font-size: 13px; color: var(--muted); margin-top: 8px; }
 </style>
@@ -963,7 +967,10 @@ function render() {
 		canonBox.innerHTML = `<span class="empty-msg">(none)</span>`;
 	} else {
 		canonBox.innerHTML = canonList.map(item => `
-			<span class="canon-pill">${escapeHtml(item.label)}</span>
+			<span class="canon-pill">
+				<span>${escapeHtml(item.label)}</span>
+				<span class="badge ${escapeHtml(item.tier)}">${escapeHtml(item.tier)}</span>
+			</span>
 		`).join("");
 	}
 }
