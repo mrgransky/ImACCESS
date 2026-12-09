@@ -27,7 +27,7 @@ Outputs inside `--out_dir`:
 
 Usage (Roihu):
 	# Remove old pack cleanly
-	rm -rfv /scratch/project_2004072/ImACCESS/WW_DATASETs/HISTORY_X4/leak_free/expert_audit_pack*
+	rm -rfv /scratch/project_2004072/ImACCESS/WW_DATASETs/HISTORY_X4/leak_free/expert_audit_pack
 
 	# Build/Rebuild fresh 200-image pack (identical deterministic sample with --seed 42)
 	python expert_audit_sampler.py \
@@ -209,11 +209,11 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
 	button.primary:hover { background: #0369a1; }
 	button.lockbtn { background: #7c3aed; border-color: #a78bfa; width: 100%; margin-top: 10px; padding: 10px; font-size: 14px; }
 	button.lockbtn:hover { background: #6d28d9; }
-	main { max-width: 1260px; margin: 18px auto; padding: 0 16px 60px; display: grid; grid-template-columns: 1.05fr 1fr; gap: 18px; }
-	@media (max-width: 900px) { main { grid-template-columns: 1fr; } }
-	.panel { background: var(--card); border: 1px solid #334155; border-radius: 10px; padding: 16px; }
-	.img-wrap { text-align: center; background: #020617; border-radius: 8px; padding: 8px; min-height: 360px; display: flex; align-items: center; justify-content: center; }
-	.img-wrap img { max-width: 100%; max-height: 540px; border-radius: 4px; object-fit: contain; }
+	main { width: min(1760px, 96vw); margin: 20px auto; padding: 0 12px 60px; display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); gap: 22px; align-items: start; }
+	@media (max-width: 960px) { main { width: 100%; grid-template-columns: 1fr; padding: 0 14px 48px; } }
+	.panel { background: var(--card); border: 1px solid #334155; border-radius: 10px; padding: 18px; min-width: 0; }
+	.img-wrap { text-align: center; background: #020617; border-radius: 8px; padding: 10px; min-height: clamp(300px, 48vh, 520px); display: flex; align-items: center; justify-content: center; }
+	.img-wrap img { max-width: 100%; max-height: 68vh; border-radius: 4px; object-fit: contain; }
 	.meta { margin-top: 12px; font-size: 13px; line-height: 1.5; color: #cbd5e1; }
 	.meta b { color: var(--text); }
 	.badge { display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 11px; font-weight: 700; background: #334155; color: #e2e8f0; margin-right: 6px; }
@@ -744,27 +744,28 @@ VIZ_HTML_TEMPLATE = r"""<!DOCTYPE html>
 	select { background: #0f172a; font-weight: 500; }
 	button:hover:not(:disabled) { background: #475569; }
 	button:disabled { opacity: 0.45; cursor: not-allowed; }
-	main { max-width: 1280px; margin: 18px auto; padding: 0 16px 60px; display: grid; grid-template-columns: 1.05fr 1fr; gap: 18px; }
-	@media (max-width: 900px) { main { grid-template-columns: 1fr; } }
-	.panel { background: var(--card); border: 1px solid #334155; border-radius: 10px; padding: 16px; }
-	.img-wrap { text-align: center; background: #020617; border-radius: 8px; padding: 8px; min-height: 360px; display: flex; align-items: center; justify-content: center; }
-	.img-wrap img { max-width: 100%; max-height: 540px; border-radius: 4px; object-fit: contain; }
-	.meta { margin-top: 12px; font-size: 13.5px; line-height: 1.55; color: #cbd5e1; }
+	main { width: min(1760px, 96vw); margin: 20px auto; padding: 0 12px 60px; display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); gap: 22px; align-items: start; }
+	@media (max-width: 960px) { main { width: 100%; grid-template-columns: 1fr; padding: 0 14px 48px; } }
+	.panel { background: var(--card); border: 1px solid #334155; border-radius: 10px; padding: 18px; min-width: 0; }
+	.img-wrap { text-align: center; background: #020617; border-radius: 8px; padding: 10px; min-height: clamp(300px, 48vh, 520px); display: flex; align-items: center; justify-content: center; }
+	.img-wrap img { max-width: 100%; max-height: 68vh; border-radius: 4px; object-fit: contain; }
+	.meta { margin-top: 14px; font-size: 14px; line-height: 1.6; color: #cbd5e1; }
 	.meta b { color: var(--text); }
 	.meta a { color: var(--accent); text-decoration: none; font-size: 12px; }
 	.meta a:hover { text-decoration: underline; }
 	.badge { display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 11px; font-weight: 700; background: #334155; color: #e2e8f0; margin-right: 6px; }
-	.badge.tail { background: #7c2d12; color: #fed7aa; }
-	.badge.body { background: #1e3a8a; color: #bfdbfe; }
-	.badge.head { background: #14532d; color: #bbf7d0; }
-	.section-card { background: #0f172a; border: 1px solid #334155; border-radius: 8px; padding: 12px 14px; margin-bottom: 14px; }
-	.section-title { display: flex; justify-content: space-between; align-items: center; font-size: 14px; font-weight: 700; color: #f8fafc; margin-bottom: 10px; }
-	.pill-list { display: flex; flex-wrap: wrap; gap: 6px; }
-	.raw-pill { display: inline-block; padding: 4px 10px; border-radius: 999px; font-size: 12.5px; background: #1e293b; color: #e2e8f0; border: 1px solid #475569; }
-	.canon-row { display: flex; justify-content: space-between; align-items: center; gap: 8px; background: #1e293b; border: 1px solid #334155; border-left: 3px solid var(--accent); border-radius: 7px; padding: 8px 10px; margin-bottom: 7px; }
-	.canon-name { font-size: 14px; font-weight: 700; color: #f8fafc; }
+	.badge.src-llm { background: #1e3a8a; color: #bfdbfe; }
+	.badge.src-vlm { background: #4c1d95; color: #ddd6fe; }
+	.badge.src-both { background: #065f46; color: #a7f3d0; }
+	.section-card { background: #0f172a; border: 1px solid #334155; border-radius: 8px; padding: 14px 16px; margin-bottom: 16px; }
+	.section-title { display: flex; justify-content: space-between; align-items: center; font-size: 15px; font-weight: 700; color: #f8fafc; margin-bottom: 12px; }
+	.raw-union-list { display: flex; flex-wrap: wrap; gap: 8px; }
+	.raw-union-pill { display: inline-flex; align-items: center; gap: 7px; padding: 5px 10px; border-radius: 999px; font-size: 13px; background: #1e293b; color: #e2e8f0; border: 1px solid #475569; }
+	.raw-union-pill .badge { margin-right: 0; font-size: 10px; padding: 2px 7px; }
+	.canon-list { display: flex; flex-wrap: wrap; gap: 8px; }
+	.canon-pill { display: inline-block; padding: 6px 12px; border-radius: 8px; font-size: 14px; font-weight: 600; background: #1e293b; color: #f8fafc; border: 1px solid #334155; border-left: 3px solid var(--accent); }
 	.empty-msg { font-size: 13px; color: var(--muted); font-style: italic; }
-	.hint { font-size: 11.5px; color: var(--muted); margin-top: 8px; }
+	.hint { font-size: 12px; color: var(--muted); margin-top: 8px; }
 </style>
 </head>
 <body>
@@ -795,26 +796,18 @@ VIZ_HTML_TEMPLATE = r"""<!DOCTYPE html>
 	<section class="panel">
 		<div class="section-card">
 			<div class="section-title">
-				<span>Raw LLM Labels</span>
-				<span class="badge" id="rawLlmCount">0</span>
+				<span>Multimodal Raw Union</span>
+				<span class="badge" id="rawUnionCount">0</span>
 			</div>
-			<div class="pill-list" id="rawLlmBox"></div>
+			<div class="raw-union-list" id="rawUnionBox"></div>
 		</div>
 
 		<div class="section-card">
 			<div class="section-title">
-				<span>Raw VLM Labels</span>
-				<span class="badge" id="rawVlmCount">0</span>
-			</div>
-			<div class="pill-list" id="rawVlmBox"></div>
-		</div>
-
-		<div class="section-card">
-			<div class="section-title">
-				<span>Multimodal Canonical Labels</span>
+				<span>Multimodal Canonical</span>
 				<span class="badge" id="canonCount">0</span>
 			</div>
-			<div id="canonBox"></div>
+			<div class="canon-list" id="canonBox"></div>
 		</div>
 
 		<div class="hint">Tip: Use keyboard Left (&larr;) and Right (&rarr;) arrow keys to navigate between samples.</div>
@@ -879,15 +872,33 @@ function applyFilters() {
 	render();
 }
 
-function renderPills(containerId, countId, items) {
-	const box = document.getElementById(containerId);
-	const list = items || [];
-	document.getElementById(countId).textContent = list.length;
-	if (!list.length) {
+function renderRawUnion(rawLlm, rawVlm) {
+	const box = document.getElementById("rawUnionBox");
+	const merged = new Map();
+	(rawLlm || []).forEach(lbl => {
+		const key = String(lbl).trim().toLowerCase();
+		if (!key) return;
+		if (!merged.has(key)) merged.set(key, { label: String(lbl).trim(), inLlm: true, inVlm: false });
+		else merged.get(key).inLlm = true;
+	});
+	(rawVlm || []).forEach(lbl => {
+		const key = String(lbl).trim().toLowerCase();
+		if (!key) return;
+		if (!merged.has(key)) merged.set(key, { label: String(lbl).trim(), inLlm: false, inVlm: true });
+		else merged.get(key).inVlm = true;
+	});
+
+	const items = Array.from(merged.values());
+	document.getElementById("rawUnionCount").textContent = items.length;
+	if (!items.length) {
 		box.innerHTML = `<span class="empty-msg">(none)</span>`;
 		return;
 	}
-	box.innerHTML = list.map(lbl => `<span class="raw-pill">${escapeHtml(lbl)}</span>`).join("");
+	box.innerHTML = items.map(item => {
+		const srcLabel = item.inLlm && item.inVlm ? "LLM+VLM" : (item.inLlm ? "LLM" : "VLM");
+		const srcCls = item.inLlm && item.inVlm ? "src-both" : (item.inLlm ? "src-llm" : "src-vlm");
+		return `<span class="raw-union-pill"><span>${escapeHtml(item.label)}</span><span class="badge ${srcCls}">${srcLabel}</span></span>`;
+	}).join("");
 }
 
 function render() {
@@ -899,8 +910,7 @@ function render() {
 		document.getElementById("progressText").textContent = "0 matching samples";
 		document.getElementById("sampleImg").src = "";
 		document.getElementById("metaBox").innerHTML = `<span class="empty-msg">No samples match the selected filters.</span>`;
-		renderPills("rawLlmBox", "rawLlmCount", []);
-		renderPills("rawVlmBox", "rawVlmCount", []);
+		renderRawUnion([], []);
 		document.getElementById("canonCount").textContent = "0";
 		document.getElementById("canonBox").innerHTML = `<span class="empty-msg">(none)</span>`;
 		prevBtn.disabled = true;
@@ -931,8 +941,7 @@ function render() {
 		<div style="margin-top:6px;"><b>Description:</b> ${escapeHtml(s.description || "(none)")}</div>
 	`;
 
-	renderPills("rawLlmBox", "rawLlmCount", s.raw_llm);
-	renderPills("rawVlmBox", "rawVlmCount", s.raw_vlm);
+	renderRawUnion(s.raw_llm, s.raw_vlm);
 
 	const canonList = s.canonical_labels || [];
 	document.getElementById("canonCount").textContent = canonList.length;
@@ -941,13 +950,7 @@ function render() {
 		canonBox.innerHTML = `<span class="empty-msg">(none)</span>`;
 	} else {
 		canonBox.innerHTML = canonList.map(item => `
-			<div class="canon-row">
-				<span class="canon-name">${escapeHtml(item.label)}</span>
-				<span>
-					<span class="badge ${escapeHtml(item.tier)}">${escapeHtml(item.tier)}</span>
-					<span class="badge">${escapeHtml(item.source_hint)}</span>
-				</span>
-			</div>
+			<span class="canon-pill">${escapeHtml(item.label)}</span>
 		`).join("");
 	}
 }
