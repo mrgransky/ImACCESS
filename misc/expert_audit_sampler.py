@@ -17,7 +17,7 @@ Implements a strict 2-STAGE BLIND PROTOCOL to eliminate anchoring bias on Recall
 					against the revealed canonical label set.
 
 Outputs inside `--out_dir`:
-	- images/H4_001.jpg ...              (resized thumbnails, ~15 MB total for 200 images)
+	- images/H4_001_<doc_id>.jpg ...     (resized thumbnails, ~15 MB total for 200 images)
 	- annotate_x_<N>_samples.html        (zero-server offline 2-stage blind annotation UI
 	                                      with localStorage auto-save and 1-click JSON/CSV export)
 	- visualize_x_<N>_samples.html       (zero-server offline visualization UI with image,
@@ -44,6 +44,7 @@ import ast
 import json
 import math
 import os
+import re
 from collections import Counter
 from typing import Any, Dict, List, Tuple
 
@@ -52,6 +53,29 @@ import pandas as pd
 from PIL import Image, ImageFile
 
 ImageFile.LOAD_TRUNCATED_IMAGES = True
+
+
+def _extract_safe_doc_id(row: pd.Series) -> str:
+	"""Extract a filesystem-safe document ID suffix for audit image filenames."""
+	raw = ""
+	for col in ("doc_id", "id"):
+		val = row.get(col)
+		if val is not None and not (isinstance(val, float) and math.isnan(val)):
+			s = str(val).strip()
+			if s and s.lower() != "nan":
+				raw = s
+				break
+	if not raw:
+		doc_url = str(row.get("doc_url", "") or "").strip().rstrip("/")
+		if doc_url and doc_url.lower() != "nan":
+			raw = doc_url.split("/")[-1]
+	if not raw:
+		img_path = str(row.get("img_path", "") or "").strip()
+		if img_path and img_path.lower() != "nan":
+			raw = os.path.splitext(os.path.basename(img_path))[0]
+	safe = re.sub(r"[^A-Za-z0-9._-]+", "_", raw.strip("/"))
+	safe = re.sub(r"_+", "_", safe).strip("._-")
+	return safe[:64]
 
 
 def parse_list(val: Any) -> List[str]:
@@ -771,6 +795,15 @@ VIZ_HTML_TEMPLATE = r"""<!DOCTYPE html>
 	.canon-list { display: flex; flex-wrap: wrap; gap: 10px; }
 	.canon-pill { display: inline-flex; align-items: center; gap: 8px; padding: 8px 14px; border-radius: 8px; font-size: 16px; font-weight: 600; background: #1e293b; color: #f8fafc; border: 1px solid #334155; border-left: 4px solid var(--accent); }
 	.canon-pill .badge { margin-right: 0; font-size: 11px; padding: 2px 8px; }
+	.raw-union-pill.in-text-both { border-color: #10b981; box-shadow: 0 0 0 1px rgba(16, 185, 129, 0.45); }
+	.raw-union-pill.in-text-llm { border-color: #3b82f6; box-shadow: 0 0 0 1px rgba(59, 130, 246, 0.45); }
+	.raw-union-pill.in-text-vlm { border-color: #8b5cf6; box-shadow: 0 0 0 1px rgba(139, 92, 246, 0.45); }
+	.canon-pill.in-text-canon { border-color: #38bdf8; box-shadow: 0 0 0 1px rgba(56, 189, 248, 0.4); }
+	mark.hl { padding: 1px 5px; border-radius: 4px; font-weight: 600; }
+	mark.hl-both { background: #065f46; color: #a7f3d0; border: 1px solid #10b981; }
+	mark.hl-llm { background: #1e3a8a; color: #bfdbfe; border: 1px solid #3b82f6; }
+	mark.hl-vlm { background: #4c1d95; color: #ddd6fe; border: 1px solid #8b5cf6; }
+	mark.hl-canon { background: rgba(14, 165, 233, 0.16); color: #7dd3fc; border-bottom: 2px solid #38bdf8; }
 	.empty-msg { font-size: 14px; color: var(--muted); font-style: italic; }
 	.hint { font-size: 13px; color: var(--muted); margin-top: 8px; }
 </style>
@@ -879,32 +912,81 @@ function applyFilters() {
 	render();
 }
 
-function renderRawUnion(rawLlm, rawVlm) {
-	const box = document.getElementById("rawUnionBox");
+function escapeRegex(str) {
+	return String(str).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+function buildRawUnionItems(rawLlm, rawVlm) {
 	const merged = new Map();
 	(rawLlm || []).forEach(lbl => {
-		const key = String(lbl).trim().toLowerCase();
+		const clean = String(lbl).trim();
+		const key = clean.toLowerCase();
 		if (!key) return;
-		if (!merged.has(key)) merged.set(key, { label: String(lbl).trim(), inLlm: true, inVlm: false });
+		if (!merged.has(key)) merged.set(key, { key, label: clean, inLlm: true, inVlm: false });
 		else merged.get(key).inLlm = true;
 	});
 	(rawVlm || []).forEach(lbl => {
-		const key = String(lbl).trim().toLowerCase();
+		const clean = String(lbl).trim();
+		const key = clean.toLowerCase();
 		if (!key) return;
-		if (!merged.has(key)) merged.set(key, { label: String(lbl).trim(), inLlm: false, inVlm: true });
+		if (!merged.has(key)) merged.set(key, { key, label: clean, inLlm: false, inVlm: true });
 		else merged.get(key).inVlm = true;
 	});
+	return Array.from(merged.values());
+}
 
-	const items = Array.from(merged.values());
+function findVerbatimMatches(text, candidates) {
+	if (!text || !candidates.length) return [];
+	const spans = [];
+	candidates.forEach(cand => {
+		const re = new RegExp(`(^|[^A-Za-z0-9])(${escapeRegex(cand.label)})(?=$|[^A-Za-z0-9])`, "gi");
+		let m;
+		while ((m = re.exec(text)) !== null) {
+			const start = m.index + m[1].length;
+			const end = start + m[2].length;
+			spans.push({ start, end, len: m[2].length, priority: cand.priority, cls: cand.cls, key: cand.key });
+			if (re.lastIndex === m.index) re.lastIndex += 1;
+		}
+	});
+	spans.sort((a, b) => (a.start - b.start) || (b.len - a.len) || (b.priority - a.priority));
+	const chosen = [];
+	let cursor = 0;
+	for (const sp of spans) {
+		if (sp.start >= cursor) {
+			chosen.push(sp);
+			cursor = sp.end;
+		}
+	}
+	return chosen;
+}
+
+function highlightTextWithLabels(text, candidates, matchedKeysOut) {
+	if (!text) return escapeHtml("(none)");
+	const chosen = findVerbatimMatches(text, candidates);
+	if (!chosen.length) return escapeHtml(text);
+	let out = "";
+	let cursor = 0;
+	for (const sp of chosen) {
+		if (sp.start > cursor) out += escapeHtml(text.slice(cursor, sp.start));
+		out += `<mark class="hl ${sp.cls}">${escapeHtml(text.slice(sp.start, sp.end))}</mark>`;
+		matchedKeysOut.add(sp.key);
+		cursor = sp.end;
+	}
+	if (cursor < text.length) out += escapeHtml(text.slice(cursor));
+	return out;
+}
+
+function renderRawUnion(items, matchedKeys) {
+	const box = document.getElementById("rawUnionBox");
 	document.getElementById("rawUnionCount").textContent = items.length;
 	if (!items.length) {
 		box.innerHTML = `<span class="empty-msg">(none)</span>`;
 		return;
 	}
 	const groups = [
-		{ label: "LLM & VLM", cls: "src-both", items: items.filter(it => it.inLlm && it.inVlm) },
-		{ label: "LLM",       cls: "src-llm",  items: items.filter(it => it.inLlm && !it.inVlm) },
-		{ label: "VLM",       cls: "src-vlm",  items: items.filter(it => !it.inLlm && it.inVlm) },
+		{ label: "LLM & VLM", cls: "src-both", inTextCls: "in-text-both", items: items.filter(it => it.inLlm && it.inVlm) },
+		{ label: "LLM",       cls: "src-llm",  inTextCls: "in-text-llm",  items: items.filter(it => it.inLlm && !it.inVlm) },
+		{ label: "VLM",       cls: "src-vlm",  inTextCls: "in-text-vlm",  items: items.filter(it => !it.inLlm && it.inVlm) },
 	];
 	box.innerHTML = groups
 		.filter(g => g.items.length > 0)
@@ -912,7 +994,10 @@ function renderRawUnion(rawLlm, rawVlm) {
 			<div class="raw-subrow">
 				<div class="raw-subrow-hdr"><span class="badge ${g.cls}">${g.label}</span></div>
 				<div class="raw-union-list">
-					${g.items.map(it => `<span class="raw-union-pill">${escapeHtml(it.label)}</span>`).join("")}
+					${g.items.map(it => {
+						const hitCls = matchedKeys.has(it.key) ? ` ${g.inTextCls}` : "";
+						return `<span class="raw-union-pill${hitCls}">${escapeHtml(it.label)}</span>`;
+					}).join("")}
 				</div>
 			</div>
 		`).join("");
@@ -927,7 +1012,7 @@ function render() {
 		document.getElementById("progressText").textContent = "0 matching samples";
 		document.getElementById("sampleImg").src = "";
 		document.getElementById("metaBox").innerHTML = `<span class="empty-msg">No samples match the selected filters.</span>`;
-		renderRawUnion([], []);
+		renderRawUnion([], new Set());
 		document.getElementById("canonCount").textContent = "0";
 		document.getElementById("canonBox").innerHTML = `<span class="empty-msg">(none)</span>`;
 		prevBtn.disabled = true;
@@ -946,6 +1031,28 @@ function render() {
 	prevBtn.disabled = pos === 0;
 	nextBtn.disabled = pos === filteredIndices.length - 1;
 
+	const rawItems = buildRawUnionItems(s.raw_llm, s.raw_vlm);
+	const canonList = s.canonical_labels || [];
+
+	// Option A: Raw Union source colors take precedence; Canonical-only verbatim matches get hl-canon
+	const candMap = new Map();
+	rawItems.forEach(it => {
+		const cls = (it.inLlm && it.inVlm) ? "hl-both" : (it.inLlm ? "hl-llm" : "hl-vlm");
+		candMap.set(it.key, { label: it.label, key: it.key, cls, priority: 2 });
+	});
+	canonList.forEach(item => {
+		const clean = String(item.label || "").trim();
+		const key = clean.toLowerCase();
+		if (key && !candMap.has(key)) {
+			candMap.set(key, { label: clean, key, cls: "hl-canon", priority: 1 });
+		}
+	});
+	const candidates = Array.from(candMap.values());
+	const matchedKeys = new Set();
+
+	const titleHtml = highlightTextWithLabels(s.title || "", candidates, matchedKeys);
+	const descHtml = highlightTextWithLabels(s.description || "", candidates, matchedKeys);
+
 	document.getElementById("sampleImg").src = s.rel_image_path;
 	const docLink = s.doc_url ? ` <a href="${escapeHtml(s.doc_url)}" target="_blank" rel="noopener noreferrer">[Source Record &nearr;]</a>` : "";
 	document.getElementById("metaBox").innerHTML = `
@@ -954,24 +1061,27 @@ function render() {
 			<span class="badge">${escapeHtml(s.sample_id)}</span>
 			<span class="badge">${escapeHtml(s.tier_bucket)}</span>${docLink}
 		</div>
-		<div><b>Title:</b> ${escapeHtml(s.title || "(none)")}</div>
-		<div style="margin-top:6px;"><b>Description:</b> ${escapeHtml(s.description || "(none)")}</div>
+		<div><b>Title:</b> ${titleHtml}</div>
+		<div style="margin-top:6px;"><b>Description:</b> ${descHtml}</div>
 	`;
 
-	renderRawUnion(s.raw_llm, s.raw_vlm);
+	renderRawUnion(rawItems, matchedKeys);
 
-	const canonList = s.canonical_labels || [];
 	document.getElementById("canonCount").textContent = canonList.length;
 	const canonBox = document.getElementById("canonBox");
 	if (!canonList.length) {
 		canonBox.innerHTML = `<span class="empty-msg">(none)</span>`;
 	} else {
-		canonBox.innerHTML = canonList.map(item => `
-			<span class="canon-pill">
-				<span>${escapeHtml(item.label)}</span>
-				<span class="badge ${escapeHtml(item.tier)}">${escapeHtml(item.tier)}</span>
-			</span>
-		`).join("");
+		canonBox.innerHTML = canonList.map(item => {
+			const key = String(item.label || "").trim().toLowerCase();
+			const hitCls = matchedKeys.has(key) ? " in-text-canon" : "";
+			return `
+				<span class="canon-pill${hitCls}">
+					<span>${escapeHtml(item.label)}</span>
+					<span class="badge ${escapeHtml(item.tier)}">${escapeHtml(item.tier)}</span>
+				</span>
+			`;
+		}).join("");
 	}
 }
 
@@ -1055,8 +1165,10 @@ def main():
 
 	for i, row in sampled.iterrows():
 		sid = f"H4_{i+1:03d}"
+		safe_doc_id = _extract_safe_doc_id(row)
+		img_stem = f"{sid}_{safe_doc_id}" if safe_doc_id else sid
 		img_path = str(row.get("img_path", ""))
-		rel_img = f"images/{sid}.jpg"
+		rel_img = f"images/{img_stem}.jpg"
 		dst_img = os.path.join(args.out_dir, rel_img)
 
 		if os.path.exists(img_path):
@@ -1113,6 +1225,7 @@ def main():
 
 		manifest_items.append({
 			"sample_id": sid,
+			"doc_id": safe_doc_id,
 			"archive": ds,
 			"archive_short": ds_short,
 			"tier_bucket": row["_tier_bucket"],
