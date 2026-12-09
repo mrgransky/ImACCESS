@@ -38,7 +38,6 @@ Usage (Roihu):
 		--seed 42	
 """
 
-
 import argparse
 import ast
 import json
@@ -53,7 +52,6 @@ import pandas as pd
 from PIL import Image, ImageFile
 
 ImageFile.LOAD_TRUNCATED_IMAGES = True
-
 
 def _extract_safe_doc_id(row: pd.Series) -> str:
 	"""Extract a filesystem-safe document ID suffix for audit image filenames."""
@@ -77,6 +75,11 @@ def _extract_safe_doc_id(row: pd.Series) -> str:
 	safe = re.sub(r"_+", "_", safe).strip("._-")
 	return safe[:64]
 
+def _clean_text(val: Any) -> str:
+	if val is None or (isinstance(val, float) and math.isnan(val)):
+		return ""
+	s = str(val).strip()
+	return "" if s.lower() == "nan" else s
 
 def parse_list(val: Any) -> List[str]:
 	if isinstance(val, list):
@@ -94,7 +97,6 @@ def parse_list(val: Any) -> List[str]:
 		except (ValueError, SyntaxError):
 			return []
 	return []
-
 
 def compute_label_tiers(train_df: pd.DataFrame, col: str = "multimodal_canonical_labels") -> Dict[str, str]:
 	"""Assign each Train canonical label to 'head' (Pareto 80%), 'tail' (bottom 20%), or 'body'."""
@@ -127,7 +129,6 @@ def compute_label_tiers(train_df: pd.DataFrame, col: str = "multimodal_canonical
 		f"tail={len(tail_set):,} (bottom 20%)"
 	)
 	return tiers
-
 
 def sample_stratified(
 	df: pd.DataFrame,
@@ -211,7 +212,6 @@ def sample_stratified(
 
 	rng.shuffle(selected_indices)
 	return df.loc[selected_indices].reset_index(drop=True)
-
 
 HTML_TEMPLATE = r"""<!DOCTYPE html>
 <html lang="en">
@@ -1070,8 +1070,7 @@ function render() {
 	document.getElementById("metaBox").innerHTML = `
 		<div style="margin-bottom:8px;">
 			<span class="badge">${escapeHtml(s.archive_short)}</span>
-			<span class="badge">${escapeHtml(s.sample_id)}</span>
-			<span class="badge">${escapeHtml(s.tier_bucket)}</span>${docLink}
+			<span class="badge">${escapeHtml(s.sample_id)}</span>${docLink}
 		</div>
 		<div><b>Title:</b> ${titleHtml}</div>
 		<div style="margin-top:6px;"><b>Description:</b> ${descHtml}</div>
@@ -1225,7 +1224,7 @@ def main():
 				"archive": ds_short,
 				"doc_url": row.get("doc_url", ""),
 				"rel_image_path": rel_img,
-				"title": str(row.get("title", "") or "")[:300],
+				"title": _clean_text(row.get("title")),
 				"label": lbl,
 				"tier": tier,
 				"source_hint": src,
@@ -1245,8 +1244,8 @@ def main():
 			"doc_url": str(row.get("doc_url", "") or ""),
 			"img_path": img_path,
 			"rel_image_path": rel_img,
-			"title": str(row.get("title", "") or ""),
-			"description": str(row.get("description", "") or "")[:800],
+			"title": _clean_text(row.get("title")),
+			"description": _clean_text(row.get("description")),
 			"raw_llm": raw_llm,
 			"raw_vlm": raw_vlm,
 			"canonical_labels": lbl_entries,
