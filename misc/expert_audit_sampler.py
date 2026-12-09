@@ -798,14 +798,14 @@ VIZ_HTML_TEMPLATE = r"""<!DOCTYPE html>
 	.raw-union-pill.in-text-both { border-color: #10b981; box-shadow: 0 0 0 1px rgba(16, 185, 129, 0.45); }
 	.raw-union-pill.in-text-llm { border-color: #3b82f6; box-shadow: 0 0 0 1px rgba(59, 130, 246, 0.45); }
 	.raw-union-pill.in-text-vlm { border-color: #8b5cf6; box-shadow: 0 0 0 1px rgba(139, 92, 246, 0.45); }
-	.canon-pill.in-text-head { background: #14532d; border-color: #22c55e; color: #dcfce7; }
-	.canon-pill.in-text-body { background: #1e3a8a; border-color: #3b82f6; color: #dbeafe; }
-	.canon-pill.in-text-tail { background: #7c2d12; border-color: #f97316; color: #ffedd5; }
-	mark.hl { padding: 1px 5px; border-radius: 4px; font-weight: 600; }
-	mark.hl-head { background: #14532d; color: #bbf7d0; border: 1px solid #22c55e; }
-	mark.hl-body { background: #1e3a8a; color: #bfdbfe; border: 1px solid #3b82f6; }
-	mark.hl-tail { background: #7c2d12; color: #fed7aa; border: 1px solid #f97316; }
-	mark.hl-raw { background: rgba(148, 163, 184, 0.18); color: #e2e8f0; border-bottom: 2px dashed #94a3b8; }
+	.canon-pill.in-text-canon { border-color: #22d3ee; box-shadow: 0 0 0 1px rgba(34, 211, 238, 0.5); }
+	mark.hl { background: transparent; color: inherit; padding: 1px 4px; border-radius: 4px; font-weight: 600; }
+	mark.hl-both { background: #065f46; color: #a7f3d0; border: 1px solid #10b981; }
+	mark.hl-llm { background: #1e3a8a; color: #bfdbfe; border: 1px solid #3b82f6; }
+	mark.hl-vlm { background: #4c1d95; color: #ddd6fe; border: 1px solid #8b5cf6; }
+	mark.tier-head { border-bottom: 3px solid #22c55e; }
+	mark.tier-body { border-bottom: 3px solid #3b82f6; }
+	mark.tier-tail { border-bottom: 3px solid #f97316; }
 	.empty-msg { font-size: 14px; color: var(--muted); font-style: italic; }
 	.hint { font-size: 13px; color: var(--muted); margin-top: 8px; }
 </style>
@@ -991,20 +991,18 @@ function renderRawUnion(items, matchedKeys) {
 		{ label: "VLM",       cls: "src-vlm",  inTextCls: "in-text-vlm",  items: items.filter(it => !it.inLlm && it.inVlm) },
 	];
 	box.innerHTML = groups
-		.map(g => {
-			const pillsHtml = g.items.length
-				? g.items.map(it => {
-					const hitCls = matchedKeys.has(it.key) ? ` ${g.inTextCls}` : "";
-					return `<span class="raw-union-pill${hitCls}">${escapeHtml(it.label)}</span>`;
-				}).join("")
-				: `<span class="empty-msg">(none)</span>`;
-			return `
-				<div class="raw-subrow">
-					<div class="raw-subrow-hdr"><span class="badge ${g.cls}">${g.label}</span></div>
-					<div class="raw-union-list">${pillsHtml}</div>
+		.filter(g => g.items.length > 0)
+		.map(g => `
+			<div class="raw-subrow">
+				<div class="raw-subrow-hdr"><span class="badge ${g.cls}">${g.label}</span></div>
+				<div class="raw-union-list">
+					${g.items.map(it => {
+						const hitCls = matchedKeys.has(it.key) ? ` ${g.inTextCls}` : "";
+						return `<span class="raw-union-pill${hitCls}">${escapeHtml(it.label)}</span>`;
+					}).join("")}
 				</div>
-			`;
-		}).join("");
+			</div>
+		`).join("");
 }
 
 function render() {
@@ -1038,22 +1036,30 @@ function render() {
 	const rawItems = buildRawUnionItems(s.raw_llm, s.raw_vlm);
 	const canonList = s.canonical_labels || [];
 
-	// Tier bucket colors (head/body/tail) take precedence for Canonical labels; Raw-only matches get hl-raw
+	// Highlight fill comes strictly from Raw Union (LLM / VLM / LLM & VLM);
+	// Underline color comes strictly from Canonical tier (head / body / tail) if available.
 	const candMap = new Map();
+	rawItems.forEach(it => {
+		const rawCls = (it.inLlm && it.inVlm) ? "hl-both" : (it.inLlm ? "hl-llm" : "hl-vlm");
+		candMap.set(it.key, { label: it.label, key: it.key, rawCls, tierCls: "", priority: 2 });
+	});
 	canonList.forEach(item => {
 		const clean = String(item.label || "").trim();
 		const key = clean.toLowerCase();
 		const tier = String(item.tier || "tail").toLowerCase();
-		if (key) {
-			candMap.set(key, { label: clean, key, cls: `hl-${tier}`, priority: 2 });
+		if (!key) return;
+		if (candMap.has(key)) {
+			candMap.get(key).tierCls = `tier-${tier}`;
+		} else {
+			candMap.set(key, { label: clean, key, rawCls: "", tierCls: `tier-${tier}`, priority: 1 });
 		}
 	});
-	rawItems.forEach(it => {
-		if (!candMap.has(it.key)) {
-			candMap.set(it.key, { label: it.label, key: it.key, cls: "hl-raw", priority: 1 });
-		}
-	});
-	const candidates = Array.from(candMap.values());
+	const candidates = Array.from(candMap.values()).map(c => ({
+		label: c.label,
+		key: c.key,
+		cls: [c.rawCls, c.tierCls].filter(Boolean).join(" "),
+		priority: c.priority,
+	}));
 	const matchedKeys = new Set();
 
 	const titleHtml = highlightTextWithLabels(s.title || "", candidates, matchedKeys);
@@ -1081,7 +1087,7 @@ function render() {
 		canonBox.innerHTML = canonList.map(item => {
 			const key = String(item.label || "").trim().toLowerCase();
 			const tier = String(item.tier || "tail").toLowerCase();
-			const hitCls = matchedKeys.has(key) ? ` in-text-${tier}` : "";
+			const hitCls = matchedKeys.has(key) ? " in-text-canon" : "";
 			return `
 				<span class="canon-pill${hitCls}">
 					<span>${escapeHtml(item.label)}</span>
