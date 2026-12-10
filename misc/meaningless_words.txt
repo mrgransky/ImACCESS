@@ -1150,6 +1150,7 @@ Ali Abdulla Alireza
 Ali Griener
 Alice Faye
 Alice Roosevelt
+Allan Sjöbom
 Allen Guiberson
 Allen Kirk
 Alvin C. York
@@ -1197,6 +1198,8 @@ B. S. Bercovici
 B.F.Safonov
 Babe Ruth
 Baldomero Lopez
+Barbara Anne Pauley
+Barbara Pauley
 Barnett Helzberg, Sr.
 Barney Ruben
 Basil O'Connor
@@ -1467,6 +1470,7 @@ Francesc Cambo
 Francesc Macia
 Francis Biddle
 Francis Gary Powers
+Francis H. French
 Francis P. Matthews
 Francis P. Whitehair
 Francis Pierce
@@ -1496,6 +1500,7 @@ Fred Canfil
 Frederick Christensen
 Frederick Nolting
 Fritz Luddecke
+Fyodor Shikunov
 G. Lapere
 Gabriel Gonzalez Videla
 Gemar Bailey
@@ -1578,8 +1583,10 @@ Harry S. Truman
 Harry Truman
 Harry Vaughan
 Harry Winston
+Harvey C. Harding
 Hasso von Manteuffel
 Haya Harareet
+Hector A. Cafferata
 Helen Eisenhower
 Helen Hayes
 Helen Herron Taft
@@ -1624,6 +1631,7 @@ Howard G. Cushing
 Howard Hughes
 Howard McCrum Snyder
 Howard Sheets
+Högberg
 Huey Shepherd
 Hugh Baillie
 Hugh R. Wilson
@@ -1790,6 +1798,7 @@ Julius Raab
 Julius Streicher
 Justin Wolf
 Justine Adams
+K. N. Hougard
 Karl Hedblom
 Karl Leibknecht
 Karl Liebknecht
@@ -1927,6 +1936,8 @@ Max Fechner
 Max Martin
 Maxim Litvinov
 Maxwell D. Taylor
+Melvin Cyrus Shaffer
+Melvin Shaffer
 Merle S. Jones
 Merriman Smith
 Merton B. Tice
@@ -1971,6 +1982,7 @@ Odette Cherbonnier
 Odette Gomis
 Oliver Franks
 Olof Mårtensson
+Olof Nilsson
 Omar Bradley
 Omar N. Bradley
 Orval Faubus
@@ -1980,6 +1992,7 @@ Oscar Chapman
 Oscar Collazo
 Oscar Ivanissevich
 Oswald Pohl
+Otis B. Thomas
 Otto Gaiser
 Otto Grotewohl
 Otto Kühne
@@ -2032,8 +2045,12 @@ Pote Sarasin
 Primo Capannini
 Q.V. Brown
 Quentin Roosevelt
+R.R. Twijsel
 R. Cooper
 R. JOHN WEST
+Rabbi Abraham Danzig
+Rabbi Norman Gerstenfeld
+Rabbi Samuel S. Mayerberg
 Rafael Casanova
 Rafel Casanova
 Ralph Evans
@@ -2115,6 +2132,7 @@ Sarvepalli Radhakrishnan
 Scott Brady
 Selim Sarper
 Seth W. Murray
+Shikunov
 Sid Rogell
 Sid Silverman
 Simon Bolivar
@@ -2288,3 +2306,1189 @@ rear
 scene
 pair
 set
+handbeer
+Honorary Shain
+A. A. Vandegrift
+A. Dupont
+A. G. Bolling
+A. G. Hume
+A. Nugent
+A. Robert Ginsburgh
+A. W. Radford
+Abner Pickering
+Abraham Danzig
+Adnan Menderes
+Adolfo Lopez Mateos
+Al Williams
+Alan Chesser
+Alben W. Barkley
+Albert Williams
+Alden W. Thompson
+Alex Skinker
+Alexander A. Vandegrift
+Alexander R. Bolling
+Alfred M. Gruenther
+Ali Khan
+Allan E. Smith
+Ambrose C. Peck
+Amilcare Cesarano
+Andrew Cunningham
+Andrew Evans
+Arleigh Burke
+Arnulfo Arias
+Arthur J. Frawley
+Arthur J. Sawkins
+Arthur Pickering
+Arthur Radford
+Aubrey Fitch
+Aubrey W. Fitch
+B J Jennings
+Beauford H. Jester
+Beauford Jester
+Benson N. Hough
+Betty Harter
+Bob Nelson
+Boleslaw Bierut
+Boyd E. Gibson
+Bruce Fraser
+Burnet R. Maybank
+Burton C Andrus
+Byron Johnson
+Byron S. Bruce
+C. A. Watrous
+C. Coolidge
+C. H. Deerwester
+C. L. Fink
+Carey T. Grayson
+Carl Forsythe
+Carl Hinshaw
+Carl L. Rister
+Carlos Garcia
+Carlos Inquimboy
+Carlos Prio Socarras
+Carlton Preer
+Carlton R. Rouh
+Carlton S. Dargusch
+Carlton Stephenson
+Carlyle C. McDaniel
+Carmen Gallicchio
+Cecil C. Adell
+Celal Bayar
+Cervera Balseyro
+Chaplin H. N. Arrowsmith
+Charles D. Sigsbee
+Charles DeGaulle
+Charles F. Thompson
+Charles Farber
+Charles G. Jones
+Charles Gombault
+Charles H. Muir
+Charles K. Duncan
+Charles L. Chance
+Charles P. Gillem
+Charles P. Summerall
+Charles Palmer
+Charles Plunkett
+Charles Preston
+Charles S. Whitman
+Charles Styer
+Charles W. Styer
+Charlie Sullivan
+Clarence R. Huebner
+Claude Pepper
+Clayton K. Slack
+Clement Zablocki
+Clifton B. Cates
+Clinton Anderson
+Cloduardo Sola
+Clyde R. Mills
+Conrad Babcock
+Consul Merrell
+Cornelius Mara
+Creighton Abrams
+Crump Garvin
+Curtis L. Tiernan
+Curtis LeMay
+Curtis Tiernan
+Cyrus J. Wilder
+D. Henderson
+da Gama
+David Schilling
+David Sellers
+De Boissoudy
+de Elizalde
+De Gaulle
+de Moraes
+Decatur W. Nichols
+Del Rosso
+Dennis Chavez
+Dennis Smallwood
+Denys Gillam
+Dick Merrill
+Dinwiddie Groves
+Domicio da Gama
+Donald Gary
+Donald MacDonald
+Donald R. Heath
+Doyle C. McCraw
+Doyle O. Hickey
+Dwight D Eisenhower
+Dwight Griswold
+Dwight H. Dexter
+E. H. McDaniel
+E. J. Meehan
+E. Parks
+E. S. Murron
+E. W. F. Hewitt
+E. W. Hanson
+Earl H. Weed
+Ed C. Johnson
+Ed Kelly
+Ed McGough
+Edith Rogers
+Edmond Allenby
+Edmond C. Walsh
+Edmond Gong
+Edmond Walsh
+Edmund Muskie
+Edouard Suenson
+Edward H. Smith
+Edward Kennedy
+Edward L. Jackson
+Edward MacMorland
+Edward Nollemeyer
+Edwin A. Shearer
+Edwin J Schoen
+Edwin M. Watson
+Eli A. Helmick
+Eliahu Elath
+Elliott Roosevelt
+Elvis Presley
+Emil Kiel
+Emile E. Ogden
+Emilio Aguinaldo
+Enrico Gaspar Dutra
+Erich Raeder
+Ernest Childers
+Eugene Hamilton
+Eurico Dutra
+Eurico Gaspar Dutra
+Evan Johnson
+Evans Carlson
+Everett M. Dirksen
+Everett M. Dirkson
+Expidio Quirino
+F Billet
+F. A. Leamy
+F. T. Kenner
+Felix X. Gygax
+Fiorello La Guardia
+Fitzhugh Lee
+Floyd Parks
+Forrest Sherman
+Francis Duffy
+Francis E. Walter
+Francis J. Myers
+Francis P Dufy
+Francis S. Cocheu
+Francis T. Bowles
+Francis W. Williams
+Francisco Benito Perera
+Francisco Javier de Elizalde
+Frank Connor
+Frank E. Lowe
+Frank Evans
+Frank Fahrion
+Frank G. Fahrion
+Frank Grubbs
+Frank L. Winn
+Frank Leamy
+Frank Lowe
+Frank Monroe
+Frank Partridge
+Frank Roberts
+Franklin Delano Roosevelt
+Fred Peterson
+Frederic C. Billard
+Frederick C. Sherman
+Frederick H. Smith
+Freeland Daubin
+Freeman Matthews
+Fuller Warren
+G Sammy Allard
+G. E. Baya
+G. Leslie DeLapp
+G. Mennen Williams
+Gabriel Gonzalez
+Gail S. Carter
+Gale McGee
+Gengo Hyakutake
+George A. Cary
+George C. Etherington
+George C. McGhee
+George Carum
+George Dewey
+George Etherington
+George H. Bender
+George H. Simpson
+George Henderson
+George Lovett
+George Miner
+George P. Hawse
+George Patton
+George Perry
+George Schulgen
+George T. Smith
+George Vidner
+George W. Beyer
+George W. Read
+George Wales
+George Wingate
+Georges Clemenceau
+Getulio Vargas
+Gifford Pinchot
+Giuseppe Lucchesi
+Gregory Boyington
+Guy Empey
+Guy M. Wilson
+Guy Owsley
+H. B. Jackson
+H. C. Marra
+H. C. T. Sproule
+Harold A. Hayes
+Harold R. Coleman
+Harold R. Stark
+Harry Darby
+Harry G. Hamlet
+Harry Kelley
+Harry L. Cooper
+Harry N. Cootes
+Harry Reed
+Harry Smith
+Harry V. Palmer
+Henry Arnold
+Henry C. Richmond
+Henry Cooper
+Henry Crommelin
+Henry Myers
+Henry W. Harms
+Herbert B. Powell
+Herbert H. Hoover
+Herbert Leary
+Ho Chong
+Hobart J. Ehman
+Horacio Rivero
+Horst Prenzel
+Hospitalman Daniel J Breton
+Howard Metzenbaum
+Hoyt S. Vandenberg
+Hoyt Vandenberg
+Hubert Humphrey
+Hugh Butler
+Hugh C. Wallace
+Hugh J. Dorsey
+Hugh L. Scott
+Hugh P. Harris
+Hugo Ballivian Rojas
+Hunter Liggett
+Husband E. Kimmel
+Ira C. Eaker
+Ira D. MacLochlan
+Iral Reeves
+Irvine Glennie
+Isoroku Yamamoto
+Italic Balbo
+Iwane Matsui
+J. A. Le Jeune
+J. A. LeJeune
+J. B. Erwin
+J. D. Torrey
+J. F. Kennedy
+J. Howard McGrath
+J. J. Pershing
+J. Pershing
+J. T. Koehler
+James A. Hirshfield
+James A. Lester
+James A. Samson
+James B. Conant
+James Casler
+James D. Meffin
+James Doolittle
+James E. Fowler
+James F. Foskett
+James Fincher
+James Foskett
+James G. Bogle
+James H. Doolittle
+James H. Foskett
+James K. Foskett
+James K. Vardaman
+James L. Holloway
+James Nicholl
+James R. Killian
+James Richardson
+James Riddleberger
+James S. Russell
+James Smith
+James Vardaman
+James W. McAndrew
+Jane Russell
+Jerome E. Moore
+Jesse P. Wolcott
+Jesus Pinero
+Jesus Vargas
+Joao Batista Mascarenhas de Moraes
+Joe Deerfoot
+Joe Hitz
+Joe Holt
+Joe Nickell
+Johan August Berglund
+Johan von Bernstorff
+Johann Haertel
+Johann von Bernstorff
+John A. Dahlgren
+John A. Lejeune
+John A. LeJuene
+John A. Riffle
+John B. Coulter
+John Burns
+John C. H. Lee
+John C. Herbst
+John Coulter
+John D. Hawk
+John Dobberteen
+John E. Wagner
+John E. Wilson
+John Eisenhower
+John Hodge
+John J. Muccio
+John J. Sparkman
+John Johnny Milne Checketts
+John L. Sweeney
+John Leatham
+John Matles
+John McKeithen
+John Patterson
+John Paul
+John S. McCain
+John Sylvester
+John T. Sprague
+John V. Clinnin
+John W. Bricker
+John W. Garner
+John W. Moe
+John W. Ruckman
+John Winant
+Jonas H. Ingram
+Jonathan Wainwright
+Jong Pil Kim
+Jorge Dodsworth Martins
+Jose P. Laurel
+Josep Martorell
+Joseph A. Caton
+Joseph B. Chifley
+Joseph B. Johnson
+Joseph F. Farley
+Joseph F. Guffey
+Joseph Farrell
+Joseph G. Burgess
+Joseph Guffey
+Joseph J. Foss
+Joseph Mobutu Sesé
+Joseph Nazzaro
+Joseph T. Dickman
+Joshua L. Goldberg
+Josip Broz
+José Maria Barrera
+Julian Cunningham
+Julian F. Harrington
+Julian Newhouse
+Julio Salvador
+Julius A. Penn
+Justice Charles E. Hughes
+Justice Earl Warren
+Justice Fred M. Vinson
+Justice Fred Vinson
+Justice Harold Burton
+Justice Robert H. Jackson
+Justice Robert Jackson
+Justice Stanley F. Reed
+Karl Donitz
+Keido Chisan Koho Zenji
+Keisuke Okada
+Keller Rockey
+Kenneth K Rosebush
+Kenneth McKellar
+Kichisaburo Nomura
+Kingdon Gould
+Kiyoshi Hasegawa
+Kyushiro Otake
+L. G. Berry
+L. K. Sher
+L. M. Dorsey
+L. R. Daspit
+La Follette
+La Guardia
+Langdon P. Marvin
+Laurence Kuter
+Laurence Steinhardt
+Lawrence R. Daspit
+Le Jeune
+Lee Butterfield
+Lee R. Hendricks
+Leon Covell
+Leon Jacobi
+Leon W. Johnson
+LeRoy Eltinge
+LeRoy Irwin
+Lewis B. Hershey
+Lewis B. Puller
+Lewis Hershey
+Lewis Jackson
+Lewis Strauss
+Liaquat Ali Khan
+Lincoln MacVeagh
+Lloyd DeMoss
+Loren Hillsinger
+Louis E. Hibbs
+Louis Mountbatten
+Louis W. Perkins
+Luther R. James
+Lynde D. McCormick
+Lyndon Baines Johnson
+M. C. Corey
+M. D. Cronin
+M. Herring
+Malin Craig
+Manning E. Tillery
+Manuchehr Eqbal
+Marc A. Mitscher
+Marc Mitscher
+Marcel Crombez
+Margaret Alexander
+Margaret Chase Smith
+Marlborough Churchill
+Marlin E. Fenical
+Mary Anna
+Masaharu Homma
+Massey Mott
+Mathew A. Tinley
+Mathew B. Brady
+Matthew B. Ridgway
+Maurice Yameogo
+Maurice Yaméogo
+Max E. Dunks
+Mennen G. Williams
+Merrill B. Twining
+Merritt Edson
+Michele Carino
+Mike Mansfield
+Mike Westwood
+Millard Tydings
+Milo C. Corey
+Mohammad Ayub Khan
+Mohammad Mossadegh
+Mon C. Wallgren
+Monrad C. Wallgren
+Monrad Wallgren
+Morris J. Lee
+Narciso Jubany
+Narcissus Jubany
+Nelson Orenshan
+Newell George
+Ngo Dinh Diem
+Nikolai Bulganin
+Norman Gerstenfeld
+Norman Miller
+O. B. Rosenbaum
+O. T. Thornton
+Olin Johnston
+Oliver Patton Echols
+Oran Watts
+Ord Ryan
+Oscar Desrosiers
+P. Barrios
+P. M. Kelly
+P. Smith
+Pat Neff
+Patrick Cassidy
+Paul Clifford
+Paul E. Yattaw
+Paul J. Banker
+Paul L. Freeman
+Paul Malone
+Paul May
+Paul Williams
+Percy W. Clarkson
+Peter A. Pellison
+Peter D. Clainos
+Phil M. Donnelly
+Philip B. Fleming
+Philip Pifer
+Phillip Jessup
+Pierluigi Michel
+Prio Socarras
+R. A. Spruance
+R. Barnard
+R. Dinwiddie Groves
+R. H. Kelly
+R. Martini
+R. R. McGregor
+Ralph E. Murrell
+Ralph F. Stearley
+Ralph G. Neppel
+Ralph L. Ware
+Ralph Leatham
+Ralph Royce
+Ray Madden
+Raymond A. Spruance
+Raymond Poincare
+Raymond Spruance
+Reginald Belknap
+Reider Waller
+Richard B. Russell
+Richard Campbell
+Richard Cruzen
+Richard Daley
+Richard E. Byrd
+Richard J. Cushing
+Richard McConchie
+Richard N. Cruzen
+Richard W. Rife
+Richmond K. Turner
+Robert A. Roos
+Robert A. Taft
+Robert Ashley
+Robert B. Landry
+Robert Bernard
+Robert Dennison
+Robert F. Kennon
+Robert H. Adams
+Robert Kennedy
+Robert L. Dennison
+Robert M. La Follette
+Robert Petit
+Robert S. Johnson
+Rocco R. Gallicchio
+Roger Keyes
+Roger T. Sermon
+Ronald L Ridgway
+Roy A. Murray
+Roy Harper
+Rudy Vallee
+Rupert Leigh
+Russ Feeback
+Russel Langdon
+Russell Baker
+S. Sims
+Sadao Araki
+Samuel I. Rosenman
+Samuel McCall
+Samuel S. Mayerberg
+Samuel W. McCall
+Scott Fitzgerald Willox
+Scott Lucas
+Scott W. Lucas
+Sebastian Pozas
+Sekou Toure
+Sergio Osmena
+Sheridan Downey
+Sidney DeKay
+Sidney McMath
+Sidney Schroeder
+Sidney Souers
+Stefan Górniasiewicz
+Stephen C. Millett
+Stewart Udall
+Styles Bridges
+Sweeney Grant
+T. L. Honeycup
+T. S. Whitehouse
+Takazumi Oka
+Theodore Schwan
+Thomas C. Hart
+Thomas Cavinal
+Thomas Dewey
+Thomas E. Bourke
+Thomas F. Ripple
+Thomas G. Hart
+Thomas H. Binford
+Thomas Higginson
+Thomas Kinkaid
+Thomas Kuchel
+Thomas McGee
+Thomas Nelson
+Thomas Troubridge
+Thomas Withers
+Tom Connally
+Tom R. Lowry
+Tom Troubridge
+Tommy Fleck
+Toshio Shiratori
+Usher Howell G. Crim
+Vance Hartke
+Victoria Eugenia
+von Alten
+von Bentinck
+von Bernstorff
+von Bettinger
+Von Boettcher
+von der Goltz
+von Falkenheyn
+von Gersdorf
+von Hidenburg
+von Hindenburg
+von Papen
+von Reuter
+von Schroeder
+von Woyrsch
+W. C. Neville
+W. F. Boone
+W. H. Porter
+W. P. Richardson
+Wallace Eagleshield
+Wallace Graham
+Walter DeLany
+Walter Krueger
+Walter L. Sesan
+Walter Possl
+Warren G. Harding
+Warren Hearnes
+Warren Magnuson
+Wayland Jones
+Wayne Morse
+Wilder S. Metcalf
+Will Robinson
+Willard A. Holbrock
+Willard A. Saunders
+Willard Wyman
+Willem C. Naude
+William B. Lassiter
+William Benson
+William Bonneville
+William Custer
+William D. Styer
+William Darby
+William E. Sullens
+William F. Halsey
+William Fechteler
+William H. Galloway
+William Harrison Standley
+William Hastie
+William Hefley
+William J. Donovan
+William K. Morrow
+William L. Sims
+William Laby
+William M. Fechteler
+William M. Tuck
+William M. Wright
+William Mellison
+William Morrow Fechteler
+William R. Smith
+William Rigdon
+William S. Benson
+William Scott
+William Simpson
+William Tuck
+William Wallace
+William Weigel
+William Westerfield
+Willis D. Crittenberger
+Willis Wittich
+Wilton Earle
+Withers A. Burress
+Yeoman Langello
+Zenon Noriega Aguero
+Adell
+Aguero
+Aguinaldo
+Aleman
+Allenby
+Andrus
+Araki
+Aristotle
+Arrowsmith
+Arthayukti
+Ataturk
+Attlee
+Auriol
+Bachmann
+Balbo
+Balcke
+Balfour
+Balseyro
+Barbanell
+Barbey
+Barkley
+Barnard
+Barrera
+Bartle
+Baumber
+Bayar
+Beatty
+Belknap
+Bendian
+Berglund
+Berres
+Beyer
+Bierut
+Billard
+Binford
+Bingham
+Blamey
+Bogle
+Bolling
+Bourke
+Bowles
+Boyington
+Brady
+Breton
+Bricker
+Broz
+Brumbaugh
+Bulganin
+Burgess
+Burke
+Burress
+Butterfield
+Byrnes
+Bysdick
+Cafferata
+Canrobert
+Carino
+Carlson
+Carmona
+Carranza
+Casler
+Cassidy
+Castelnan
+Cates
+Caton
+Cavinal
+Cesarano
+Charitakis
+Chavez
+Checketts
+Chesser
+Chifley
+Childers
+Clainos
+Clarkson
+Classen
+Clausewitz
+Clemenceau
+Clinnin
+Cocheu
+Conant
+Connally
+Coolidge
+Cootes
+Corey
+Coulter
+Covell
+Cowan
+Crim
+Crittenberger
+Crombez
+Crommelin
+Cronin
+Cruzen
+Cunningham
+Cushing
+Cusinier
+Darby
+Dargusch
+Daspit
+Daubin
+Deerwester
+DeGaulle
+DeKay
+DeLany
+DeLapp
+DeMoss
+Dennison
+Denny
+Desrosiers
+Devers
+Dewey
+Diale
+Dickman
+Diem
+Dirksen
+Dirkson
+Dobberteen
+Donitz
+Donnelly
+Donovan
+Doolittle
+Dornin
+Dorsey
+Draper
+Duffy
+Dufy
+Dumba
+Dupra
+Dutra
+Eagleshield
+Eaker
+Ebert
+Echols
+Edson
+Ehman
+Eichelberger
+Eisenhower
+Eltinge
+Empey
+Eqbal
+Erlander
+Eshkol
+Etherington
+Fahrion
+Farber
+Farley
+Farrell
+Faubus
+Fayolle
+Fechteler
+Feeback
+Fenical
+Fincher
+Flanagan
+Fluckey
+Foch
+Forsythe
+Foskett
+Founce
+Frawley
+Fuentes
+Galis
+Gallicchio
+Geladakis
+Gerbener
+Gerstenfeld
+Giffels
+Gillam
+Gillem
+Ginsburgh
+Glennie
+Glosfard
+Goethals
+Gombault
+Gorman
+Gourard
+Gouraud
+Griffis
+Griswold
+Gromyko
+Grubbs
+Gruenther
+Guffey
+Guglielmotti
+Guillobel
+Gygax
+Górniasiewicz
+Hadley
+Haertel
+Hallehan
+Haller
+Halsey
+Harrell
+Harriman
+Harrington
+Harter
+Hartke
+Hasegawa
+Hastie
+Hawse
+Hearn
+Hearnes
+Hefley
+Helmick
+Hendricks
+Herter
+Hester
+Hewitt
+Hibbs
+Higginson
+Hildreth
+Hillsinger
+Hinshaw
+Hirohito
+Hirshfield
+Hitler
+Hodge
+Holbrock
+Homma
+Hornlein
+Hougard
+Hough
+Huebner
+Hume
+Hurtig
+Hyakutake
+Hylan
+Hyland
+Ickes
+Imai
+Inquimboy
+Ishii
+Ispahani
+Ivanissevich
+Jacobi
+Jessup
+Joffre
+Jubany
+Jusserand
+Kai-shek
+Kenner
+Kennon
+Kesselring
+Khrushchev
+Killian
+Kimmel
+Kinkaid
+Knapp
+Koehler
+Kolchak
+Krakovetsky
+Krueger
+Kuchel
+Kullman
+Kuter
+Landry
+Langello
+Langford
+Lassiter
+Laval
+Leahy
+Leamy
+Leary
+Leatham
+Leckie
+Lecomte
+Lehan
+LeMay
+Lemonnier
+Lequis
+Lerch
+Liebknecht
+Liebnecht
+Liggett
+Lovett
+Lowry
+Lubatty
+Lucchesi
+Ludendorff
+MacArthur
+Mackensen
+MacLochlan
+MacMorland
+MacVeagh
+Magnaud
+Magnuson
+Malleterre
+Mangin
+Manguin
+Marra
+Masaryk
+Mateos
+Matles
+Matsui
+Maybank
+Mayden
+Mayerberg
+McAndrew
+McCauley
+McConchie
+McCraw
+McGhee
+McGlahlin
+McGough
+McKeithen
+McKellar
+McMath
+McMorris
+McNutt
+Meehan
+Meffin
+Mellison
+Menderes
+Menshikov
+Mercier
+Merrell
+Metcalf
+Metzenbaum
+Mevis
+Mitscher
+Molotov
+Moncado
+Mordacq
+Morey
+Moriceau
+Morinaud
+Mossadegh
+Mountbatten
+Muccio
+Mulhall
+Murrell
+Murron
+Muskie
+Mussolini
+Nagano
+Nagy
+Napoleon
+Naude
+Nazzaro
+Neff
+Nehru
+Neppel
+Newhouse
+Ney
+Nicholl
+Nickell
+Nimitz
+Nixon
+Nollemeyer
+Nomura
+Nugent
+Obaldia
+Okada
+Orenshan
+Osceola
+Osmena
+Otake
+Owsley
+Paderewski
+Paik
+Panet
+Passard
+Pauley
+Pellison
+Peron
+Petain
+Phibunsongkhram
+Pickering
+Pifer
+Pinchot
+Pinero
+Plumer
+Plummer
+Plunkett
+Poincaire
+Poincare
+Poincaré
+Possl
+Pozas
+Preer
+Prenzel
+Quirino
+Raeder
+Rasputin
+Rayburn
+Rhee
+Riddleberger
+Ridgway
+Rigdon
+Rister
+Rivero
+Robine
+Rockey
+Rohmann
+Rommel
+Rosenbaum
+Rosenman
+Roxas
+Ruckman
+Santapau
+Satterthwaite
+Sawkins
+Scanland
+Scheideman
+Scheidemann
+Schlageter
+Schroder
+Schulgen
+Selassie
+Sentzenich
+Sesan
+Sforza
+Shifley
+Shiratori
+Shomo
+Sigsbee
+Sikorski
+Simms
+Skinker
+Smallwood
+Snowden
+Socarras
+Socrates
+Somoza
+Souers
+Sousa
+Spaatz
+Sparkman
+Spartacus
+Spellman
+Sproule
+Spruance
+Stalin
+Standley
+Stauning
+Stearley
+Steinhardt
+Stram
+Styer
+Suenson
+Sullens
+Summerall
+Suvorov
+Swope
+Tamerlane
+Thummer
+Tiernan
+Tillery
+Timberman
+Tinley
+Tito
+Tokiyama
+Torrey
+Toure
+Troubridge
+Tsai
+Tuehy
+Twitchell
+Tydings
+Udall
+Vandegrift
+Vanzbagi
+Vardaman
+Videla
+Vidmer
+Vidner
+Vinson
+Waesche
+Wainwright
+Waller
+Wallgren
+Wapler
+Watrous
+Weigel
+Westerfield
+Wetmore
+Wilhelmina
+Willox
+Winant
+Wingate
+Winn
+Wittich
+Wolcott
+Yamamoto
+Yamashita
+Yameogo
+Yaméogo
+Yattaw
+Yorke
+Zablocki

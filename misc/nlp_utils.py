@@ -666,6 +666,15 @@ def _post_process_(
 	}
 
 	IMAGE_DESCRIPTORS = {
+		"black and white image",
+		"black and white photo",
+		"black and white photograph",
+		"black and white photography",
+		"monochrome photograph",
+		"monochrome photography",
+		"vintage black and white photograph",
+		"vintage black and white photography",
+		"vintage photograph",
 		"black and white",
 		"black & white", 
 		"B/W", 
@@ -678,6 +687,8 @@ def _post_process_(
 		'photos',
 		'picture',
 		'pictures',
+		'postcard',
+		'poster',
 	}
 
 	WW_THEATRE_PHRASES = re.compile(
@@ -3008,6 +3019,7 @@ def basic_clean(txt: str):
 		r"This photograph includes the following: ",
 		r'Format: Digital Accession Only',
 		r'Format: Slide Architect: ',
+		r'Credit: U.S. Army Signal Corps',
 		r"this photograph is a view of ",
 		r"View of bottom, showing ",
 		r"Steinheimer note",

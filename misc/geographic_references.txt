@@ -1672,6 +1672,7 @@ Halmaheras
 Hamburg
 Hampshire
 Hanoi
+Handöl
 Hango
 Hangö
 Havana
@@ -1721,6 +1722,7 @@ Kasaan
 Kastrup
 Kazimierz
 Keflavik
+Kenton
 Kiev
 Kirkuk
 Kirkby
@@ -1732,11 +1734,13 @@ Kobe
 Kohlfurt
 Kulmbach
 Koblenz
+Krasnystaw
 Kreuzberg
 Kungsholm
 Kurland
 Kyoto
 Kyushu
+Königstein
 København
 La Crosse
 Lafayette
@@ -1746,6 +1750,8 @@ Langley
 Langres
 Lapland
 Lausanne
+Lazki
+Łazki
 Le Mans
 Leipzig
 Lerwick
@@ -2924,6 +2930,7 @@ Oakington
 Obertraubling
 Oberwinter
 Ocotal
+Odense
 Odiham
 Oise
 Old Buckenham

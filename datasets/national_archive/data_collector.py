@@ -110,6 +110,8 @@ useless_collection_terms = [
 	"Ambassador Katz",
 	"Christmas Card",
 	"President Edouard Herriot",
+	"Reports, Assessments, and Photographs of Individual Anti-Submarine Warfare Incidents",
+	"Records of the Office of the Chief of Naval Operations",
 ]
 
 os.makedirs(os.path.join(args.dataset_dir, f"{dataset_name}_{START_DATE}_{END_DATE}"), exist_ok=True)

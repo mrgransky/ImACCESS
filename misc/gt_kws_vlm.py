@@ -38,34 +38,44 @@ from utils import *
 # LUMI:
 # python gt_kws_vlm.py -i /scratch/project_462001213/ImACCESS/WW_DATASETs/NATIONAL_ARCHIVE_1900-01-01_1970-12-31/images/26382063.jpg -vlm "Qwen/Qwen3.5-122B-A10B" -v
 
-# Keywords must be semantically atomic, visually grounded, and and reusable across archives.
+SYSTEM_PROMPT = (
+	"You are an expert archivist and visual annotator specializing in identifying "
+	"concrete, visually observable subject matter in 20th-century historical photographs. "
+	"Never output proper names of individual people, historical figures, political or "
+	"military leaders, titled individuals, or named locations."
+)
 
-PROMPT_TEMPLATE = """Extract no more than {k} prominent, concrete and visually grounded keywords from the image.
-Prioritize multi-word keywords whenever possible.
+PROMPT_TEMPLATE = """Extract no more than {k} prominent, concrete and visually grounded concepts (objects, tools, machinery, vehicles, vessels, aircraft, weapons, clothing, animals, occupations, activities, ceremonies, scenes, infrastructure, natural features) from the image.
+Prioritize multi-word concepts whenever possible.
+If the image lacks visually distinct concepts within these rules, returning fewer concepts or even an empty list [] is better than outputting excluded concepts.
 
 STRICT PROHIBITION:
-  - Never derive a keyword that is misspelled or malformed. If the keyword looks corrupted, skip it.
-  - NEVER derive a keyword from any written text, lettering, or marking visible in the image.
-  - This includes names painted on hulls or fuselages, signage, labels, plates, banners, watermarks, and captions.
-  - Discard any candidate keyword that matches or paraphrases visible lettering before output.
+  - Never derive a concept that is misspelled or malformed. If the concept looks corrupted, skip it.
+  - NEVER identify or name any individual person, portrait subject, historical figure, monarch, or political or military leader, even if visually recognizable from appearance alone or from visible lettering.
+  - NEVER derive a concept from any written text, lettering, inscription, or marking visible in the image.
+    - This includes names painted on hulls or fuselages, carved or engraved inscriptions, dedications, signage, labels, plates, banners, watermarks, and captions.
+  - Never name an object or place merely because an inscription or label identifies it. Describe only what is visually recognizable.
+  - Discard any candidate concept that matches or paraphrases visible lettering before output.
 
 Constraints (STRICTLY CRITICAL):
+  - Exclude proper names of individual people in any form: full names, initials, standalone surnames, mononyms, honorifics, or rank-plus-name combinations
+  - Exclude historical figures, public officials, or military commanders even when recognizable by face or appearance; describe only observable clothing, uniforms, equipment, occupations, roles, or activities instead
+  - Exclude generic human category nouns, classifications, and family relationship terms lacking visual or occupational specificity
   - Avoid typographical error, misprints, or irregular orthography
   - Exclude geographical place, country, commune, neighborhood, municipality, island, district, borough, or town
   - Exclude locations, routes, or directional terms
-  - Exclude human human category nouns and classifications
   - Exclude geographical names
   - Exclude dates, times, years, decades, or any temporal references
-  - Exclude generic keywords for image characteristics
+  - Exclude generic concepts for image characteristics
   - Refrain from using common environmental details
   - Refrain from using underscores, snake_case, camelCase, kebab-case, slashes, or punctuation to join words
   - Refrain from using counting expressions
   - Avoid vague and generic descriptor or container nouns which lack detail
   - Avoid purely demographic descriptors without contextual role.
 
-Reminder: no keyword may correspond to text visible anywhere in the image.
+Reminder: return [] if no eligible concepts remain; never output text visible anywhere in the image or any proper name of a person.
 
-Output ONLY a a Python list of double-quoted strings containing keywords derived from the visual content of the image."""
+Output ONLY a Python list of double-quoted strings containing concepts derived from the visual content of the image."""
 
 def _load_vlm_(
 	model_id: str,
@@ -813,7 +823,7 @@ def get_vlm_based_labels_single(
 
 	messages = [
 		# {"role": "system", "content": "You are an expert image tagger and function as an archivist whose expertise lies in the 20th century."},
-		{"role": "system", "content": "You are an expert archivist and visual annotator specializing in identifying concrete, visually observable subject matter in 20th-century historical photographs."},
+		{"role": "system", "content": SYSTEM_PROMPT},
 		{
 			"role": "user",
 			"content": [
@@ -1066,7 +1076,7 @@ def get_vlm_based_labels(
 		# Build per-sample messages
 		messages = [
 			[
-				{"role": "system", "content": "You are an expert image tagger and function as a historical archivist whose expertise lies in the 20th century."},
+				{"role": "system", "content": SYSTEM_PROMPT},
 				{
 					"role": "user",
 					"content": [
@@ -1167,6 +1177,7 @@ def get_vlm_based_labels(
 					print(f"\n[Fallback] Processing image {uniq_idx}: {type(img)} {img.size} {img.mode}\n")
 
 				single_message = [
+					{"role": "system", "content": SYSTEM_PROMPT},
 					{
 						"role": "user",
 						"content": [

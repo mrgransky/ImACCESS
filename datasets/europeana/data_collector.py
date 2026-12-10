@@ -108,6 +108,7 @@ useless_creators = [
 	"Takács Dezső",
 	"Antonia Prodromou",
 	"Stoedtner, Franz (Lichtbildverlag) (Herstellung) (Fotograf)",
+	"L. Westhoff",
 ]
 
 def get_europeana_date_or_year(doc_date, doc_year):

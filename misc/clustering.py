@@ -2596,8 +2596,15 @@ _AUG_TRAILING_PUNCT = re.compile(r'[^\w]+$')
 _AUG_DOTTED_ACRONYM = re.compile(r'^(?:[a-z]\.)+[a-z]?$')
 _AUG_LETTER_DOT_DIGIT = re.compile(r'(?<=[A-Za-z])\.(?=\d)')
 _AUG_MARKER_DOT_SUFFIX = re.compile(r'(?i)\b(mk|ausf|mod|typ|no)\.(?=[A-Za-z0-9])')
+_AUG_ROLE_DOT_MARK = re.compile(
+	r'(?<!\.)\b(B|F|FB|PR|NF|GR|LF|HF|FR|TF|TR|T|C|D)\.(?=(?:Mk|Mark|(?:[IVX]{1,4}[a-h]?|lV|Vl)(?!\.))\b)'
+)
+_AUG_SPACE_DOT_ROMAN = re.compile(r'(?<=\s)\.(?=[IVX]{1,4}[A-Ha-h]?\b)')
 _AUG_VERSION_RE = re.compile(r'^(?:(?=[ivx])x{0,3}(?:ix|iv|v?i{0,3})|#?\d+(?:/\d+)?[a-z]{0,2}|[a-z])$')
 _AUG_ROMAN_VARIANT_RE = re.compile(r'^(?=[ivx])x{0,3}(?:ix|iv|v?i{0,3})[a-z]{1,2}$')
+_AUG_BARE_ROMAN_VARIANT_RE = re.compile(
+	r'^(?:[LF]?(?:X{1,3}(?:IX|IV|V?I{0,3})|IX|IV|VI{1,3}|I{2,3})[A-Ha-h]|V[a-h]|I[a-ce]|I[ABCF]|FXII)$'
+)
 _AUG_SUBVARIANT_RE = re.compile(r'^[a-z]-\d+(?:/[a-z0-9-]+)?$')
 _AUG_ORDINAL_OR_YEAR_RE = re.compile(r'^(?:\d+(?:st|nd|rd|th)|1[89]\d\d)$')
 _AUG_VERSION_MARKERS = frozenset({'mk', 'mark', 'mod', 'type', 'typ', 'model', 'no', 'number', 'ausf', 'series'})
@@ -2605,7 +2612,7 @@ _AUG_VERSION_WORDS = frozenset({
 	'zero', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten',
 	'eleven', 'twelve', 'thirteen', 'fourteen', 'fifteen', 'sixteen', 'seventeen', 'eighteen', 'nineteen', 'twenty',
 })
-_AUG_ROLE_CODES_AFTER_VERSION = frozenset({'pr', 'gr', 'nf', 'lf', 'hf', 'fb', 'tf', 'tr', 'fr'})
+_AUG_ROLE_CODES_AFTER_VERSION = frozenset({'pr', 'gr', 'nf', 'lf', 'hf', 'fb', 'tf', 'tr', 'fr', 'b', 'c', 'd', 'f'})
 _AUG_LEGAL_OR_GEN_SUFFIXES = frozenset({
 	'co', 'corp', 'inc', 'ltd', 'limited', 'plc', 'gmbh', 'ag', 'llc', 'bros', 'sons', 'jr', 'sr',
 })
@@ -2613,33 +2620,92 @@ _AUG_COMPOUND_MODEL_EXCLUDE = frozenset({
 	'the', 'and', 'for', 'nor', 'but', 'yet', 'per', 'via',
 	'war', 'ww', 'no', 'nr', 'mk', 'typ', 'mod', 'day', 'age', 'era',
 })
-_AUG_SHIP_PREFIXES = frozenset({
+_AUG_VESSEL_DESIGNATORS = frozenset({
 	'uss', 'usat', 'hms', 'hmcs', 'hmas', 'hmnzs', 'usns', 'uscgc', 'rms', 'mv',
-	'ss', 'cutter', 'cruiser', 'battleship', 'destroyer', 'submarine',
 })
-_AUG_GEO_FACILITY_PREFIXES = frozenset({'cape', 'fort', 'port', 'mount', 'lake', 'river'})
+_AUG_SHIP_CLASS_HEADS = frozenset({
+	'battleship', 'cruiser', 'destroyer', 'submarine', 'gunboat', 'frigate',
+	'corvette', 'minesweeper', 'steamer', 'steamship', 'ferryboat', 'schooner',
+	'cutter', 'tugboat',
+})
+_AUG_SHIP_PREFIXES = _AUG_VESSEL_DESIGNATORS | _AUG_SHIP_CLASS_HEADS | frozenset({'ss'})
+_AUG_SHIP_COMMON_TAIL_EXCLUDE = frozenset({
+	'helicopter', 'plane', 'aircraft', 'airplane', 'fighter', 'bomber', 'escort',
+	'deck', 'bridge', 'hull', 'bow', 'stern', 'turret', 'gun', 'guns', 'mast',
+	'anchor', 'propeller', 'rudder', 'funnel', 'stack', 'cabin', 'hangar',
+	'engine', 'boiler', 'compartment', 'interior', 'exterior', 'model', 'badge',
+	'flag', 'bell', 'memorial', 'monument', 'wreck', 'sinking', 'fire', 'launch',
+	'launching', 'commissioning', 'crew', 'sailor', 'sailors', 'officer', 'officers',
+	'captain', 'commander', 'admiral', 'man', 'men', 'soldier', 'soldiers', 'squad',
+	'troops', 'relatives', 'guard', 'uniform', 'division', 'fleet', 'forces', 'force',
+	'squadron', 'base', 'pen', 'yard', 'dock', 'tender', 'school', 'warfare',
+	'patrol', 'attack', 'torpedo', 'mine', 'mines', 'photo', 'photograph',
+	'building', 'station', 'office', 'room', 'tent', 'pavilion', 'pilot', 'pilots',
+	'airfield', 'personnel', 'staff', 'courtyard', 'entrance', 'ward', 'bed', 'ship',
+	'train', 'unit', 'hospital',
+})
+_AUG_SS_NAZI_FOLLOWERS = frozenset({
+	'man', 'men', 'officer', 'officers', 'soldier', 'soldiers', 'squad',
+	'relatives', 'troops', 'guard', 'guards', 'division', 'uniform', 'general',
+	'commander', 'captain', 'colonel', 'major', 'lieutenant', 'sergeant',
+	'trooper', 'troopers', 'member', 'members', 'leader', 'leaders', 'lssah',
+})
+_AUG_GEO_FACILITY_PREFIXES = frozenset({'cape', 'fort', 'ft', 'port', 'mount', 'mt', 'lake', 'river'})
+_AUG_FACILITY_ABBREV_MAP = {'ft': 'fort', 'mt': 'mount'}
 _AUG_TERMINAL_FACILITY_NOUNS = frozenset({
 	'station', 'lighthouse', 'bridge', 'airport', 'airfield', 'hospital',
 	'dam', 'reservoir', 'harbor', 'harbour', 'tower', 'building', 'church', 'base', 'plant',
+	'camp', 'arsenal', 'headquarters', 'unit', 'club', 'stadium', 'chapel',
+	'guard', 'reception', 'tournament', 'eruption', 'boat',
 })
-# Pure spatial / viewpoint / facet nouns whose standalone head embedding pulls unrelated
-# domains together in Step 3 ('Mosquito front' + 'Rheims Front', 'barnacle interior' + 'engine interior').
+# Pure spatial / viewpoint / facet and temporal / placeholder light nouns whose standalone head
+# embedding pulls unrelated domains together in Step 3 ('Mosquito front' + 'Rheims Front',
+# 'Valentine's Day' + 'National Day of Catalonia', 'barnacle interior' + 'engine interior').
 # Kept as 2-token compound heads in Step 3 and blocked as bare 1-word virtual hypernyms in Step 6.
 _AUG_FACET_HEADS = frozenset({
 	'front', 'back', 'rear', 'side', 'top', 'bottom', 'end', 'edge', 'corner',
 	'view', 'scene', 'angle', 'interior', 'exterior', 'surface', 'foreground',
 	'background', 'detail', 'left', 'spot', 'level',
+	'day', 'week', 'time', 'period', 'type', 'object', 'item', 'activity',
+	'action', 'style', 'standing',
 })
+# Homonymous / cross-domain heads kept as 2-token compound heads in Step 3 ONLY
+# ('system of education' vs 'Southern Railway System', 'power drill' vs 'Company Drill'),
+# without blocking 'system'/'drill' as Step-6 virtual canonicals when genuinely needed.
+_AUG_STEP3_ONLY_COMPOUND_HEADS = frozenset({'system', 'drill', 'line'})
+_AUG_COMPOUND_HEADS = _AUG_FACET_HEADS | _AUG_STEP3_ONLY_COMPOUND_HEADS
 _AUG_FACET_MODIFIER_SKIP = frozenset({'the', 'a', 'an', 'of', 'in', 'on', 'at', 'to', 'and', 'or'})
 _VIRTUAL_FACET_BLOCKLIST = _AUG_FACET_HEADS | frozenset({'right', 'line', 'part', 'piece'})
 
+_AUG_TITLE_ABBREV_MAP = {
+	'lt': 'lieutenant', 'lieut': 'lieutenant', 'sgt': 'sergeant', 'capt': 'captain',
+	'maj': 'major', 'col': 'colonel', 'brig': 'brigadier', 'gen': 'general',
+	'pfc': 'private', 'pvt': 'private', 'adm': 'admiral', 'cpl': 'corporal',
+	'pres': 'president', 'gov': 'governor',
+}
+_AUG_SURNAME_PARTICLES = frozenset({
+	'de', 'del', 'della', 'van', 'von', 'la', 'le', 'da', 'di', 'du', 'al', 'el',
+})
+_AUG_COMPOUND_TITLE_MODIFIERS = frozenset({
+	'major', 'maj', 'brigadier', 'brig', 'lieutenant', 'lt', 'lieut',
+	'vice', 'rear', 'fleet', 'field', 'chief', 'prime', 'deputy',
+	'assistant', 'acting', 'former', 'sergeant', 'sgt', 'master', 'staff',
+	'chaplain',
+})
 _AUG_APPOSITIVE_TITLES = frozenset({
 	'ambassador', 'ambassadors', 'consul', 'diplomat', 'president', 'general',
 	'admiral', 'minister', 'senator', 'governor', 'mayor', 'colonel', 'captain',
-	'lieutenant', 'commander', 'king', 'queen', 'prince', 'princess', 'emperor',
-	'empress', 'pope', 'bishop', 'archbishop', 'cardinal', 'chancellor', 'premier',
-	'secretary', 'commissioner', 'judge', 'justice', 'doctor', 'professor',
-})
+	'lieutenant', 'commander', 'sergeant', 'corporal', 'private', 'major',
+	'brigadier', 'marshal', 'commodore', 'ensign', 'cadet', 'chaplain',
+	'seaman', 'airman', 'midshipman', 'yeoman',
+	'king', 'queen', 'prince', 'princess', 'emperor', 'empress', 'pope',
+	'bishop', 'archbishop', 'cardinal', 'father', 'reverend', 'rabbi',
+	'baron', 'count', 'lady',
+	'chancellor', 'premier', 'secretary', 'commissioner', 'judge', 'justice',
+	'doctor', 'professor',
+	'actress', 'actor', 'sculptor', 'artist', 'photographer', 'pianist',
+	'composer', 'singer', 'musician',
+}) | frozenset(_AUG_TITLE_ABBREV_MAP.keys())
 
 _AUG_POSTPOSITIVE_GENERAL_TITLES = frozenset({
 	'consul', 'secretary', 'attorney', 'solicitor', 'advocate', 'inspector',
@@ -2661,12 +2727,14 @@ _AUG_FACILITY_EVENT_FOLLOWERS = frozenset({
 	'escort', 'trophy', 'cup', 'medal', 'award', 'prize', 'flag', 'seal', 'coat',
 	'uniform', 'hat', 'cap', 'helmet', 'sword', 'rifle', 'tank', 'division',
 	'regiment', 'battalion', 'brigade', 'corps', 'army', 'fleet', 'squadron',
+	'league', 'property', 'sector', 'enterprise', 'collection', 'home', 'road', 'way',
+	'barracks', 'infantry', 'officer', 'class', 'ranch',
 })
 
 _AUG_HEAD_INITIAL_FACILITIES = frozenset({
 	'hotel', 'interhotel', 'motel', 'hostel', 'hostal', 'pension', 'pensionat',
 	'villa', 'chateau', 'schloss', 'palazzo', 'albergo', 'resort', 'camp',
-	'fort', 'mount', 'lake', 'port', 'cape', 'river', 'rue', 'via', 'bahnhof', 'gare',
+	'fort', 'ft', 'mount', 'mt', 'lake', 'port', 'cape', 'river', 'rue', 'via', 'bahnhof', 'gare',
 	'pier', 'dock', 'runway', 'berth', 'wharf', 'quay', 'hangar',
 })
 
@@ -2682,18 +2750,24 @@ def _aug_norm_token(tok: str) -> str:
 	return t.replace('.', '') if _AUG_DOTTED_ACRONYM.match(t) else t
 
 def _aug_pre_tokenize_clean(label: str) -> str:
-	"""Split letter.digit ('S.10' -> 'S 10') and marker.suffix ('Mk.III' -> 'Mk III', 'Ausf.K' -> 'Ausf K')."""
-	return _AUG_MARKER_DOT_SUFFIX.sub(r'\1 ', _AUG_LETTER_DOT_DIGIT.sub(' ', label))
+	"""Split letter.digit ('S.10' -> 'S 10'), dotted British role.mark ('B.IV' -> 'B IV', 'FB.Mk.Vl' -> 'FB Mk Vl'),
+	marker.suffix ('Mk.III' -> 'Mk III', 'Ausf.K' -> 'Ausf K'), and stray space-dot Romans ('B.Mk .XVI' -> 'B Mk XVI')."""
+	s = _AUG_LETTER_DOT_DIGIT.sub(' ', label)
+	s = _AUG_ROLE_DOT_MARK.sub(r'\1 ', s)
+	s = _AUG_MARKER_DOT_SUFFIX.sub(r'\1 ', s)
+	s = _AUG_SPACE_DOT_ROMAN.sub('', s)
+	return s
 
 def _aug_tokenize_pairs(label: str) -> List[Tuple[str, str]]:
 	norm_lbl = _aug_pre_tokenize_clean(label)
 	return [(t, _aug_norm_token(t)) for t in norm_lbl.split() if _aug_norm_token(t)]
 
 def _aug_fac_head_idx(hp_pairs: List[Tuple[str, str]]) -> Optional[int]:
-	# 'Class T 14', 'Class G 4/5', 'Class S 10' -> 'class' when followed by a designation code
+	if len(hp_pairs) < 2:
+		return None
+	# 0. 'Class T 14', 'Class G 4/5', 'Class S 10' -> 'class' when followed by a designation code
 	if (
-		len(hp_pairs) >= 2
-		and hp_pairs[0][1] == 'class'
+		hp_pairs[0][1] == 'class'
 		and (
 			bool(_AUG_VERSION_RE.match(hp_pairs[1][1]))
 			or hp_pairs[1][1] in _AUG_VERSION_WORDS
@@ -2701,21 +2775,84 @@ def _aug_fac_head_idx(hp_pairs: List[Tuple[str, str]]) -> Optional[int]:
 		)
 	):
 		return 0
-	terminal_nt = hp_pairs[-1][1] if hp_pairs else ''
+
+	last_rt, last_nt = hp_pairs[-1]
+	tail_is_common = (
+		last_nt in _AUG_SHIP_COMMON_TAIL_EXCLUDE
+		or _stem_token(last_nt) in _AUG_SHIP_COMMON_TAIL_EXCLUDE
+	)
+
+	# 1. Ship class before a vessel designator or Title-Case ship name
+	#    ('Battleship USS Massachusetts' -> 'battleship', 'Italian Submarine Bronzo' -> 'submarine',
+	#     while 'Submarine Division' / 'Submarine Patrol' keep 'division' / 'patrol')
+	if not tail_is_common:
+		for i, (_, nt) in enumerate(hp_pairs[:-1]):
+			if nt not in _AUG_SHIP_CLASS_HEADS:
+				continue
+			next_rt, next_nt = hp_pairs[i + 1]
+			if next_nt in _AUG_VESSEL_DESIGNATORS or (next_nt == 'ss' and '.' in next_rt):
+				return i
+			if (
+				next_rt[:1].isupper()
+				and last_rt[:1].isupper()
+				and next_nt not in _AUG_SHIP_COMMON_TAIL_EXCLUDE
+				and _stem_token(next_nt) not in _AUG_SHIP_COMMON_TAIL_EXCLUDE
+			):
+				return i
+
+	# 2. Vessel designator prefixes (before _AUG_HEAD_INITIAL_FACILITIES so 'USS Mount Vernon' -> 'uss',
+	#    not 'mount'; skips common part/vehicle tails like 'USS Manchester helicopter' and Nazi 'SS men')
+	if not tail_is_common:
+		for i, (rt, nt) in enumerate(hp_pairs[:-1]):
+			is_vessel = nt in _AUG_VESSEL_DESIGNATORS
+			is_dotted_ss = (nt == 'ss' and '.' in rt)
+			is_ship_ss = (
+				nt == 'ss'
+				and '.' not in rt
+				and hp_pairs[i + 1][0][:1].isupper()
+				and hp_pairs[i + 1][1] not in _AUG_SS_NAZI_FOLLOWERS
+				and last_nt not in _AUG_SS_NAZI_FOLLOWERS
+			)
+			if is_vessel or is_dotted_ss or is_ship_ss:
+				return i
+
+	# 3. Head-initial military/facility proper-name prefixes:
+	#    'Operation Cobra' -> 'operation', 'RAF Malta' / 'Squadron RAF France' -> 'raf',
+	#    'Hospital Boucicaut' -> 'hospital' (preserving 'operation tent', 'RAF pilot', 'hospital entrance')
+	if not tail_is_common:
+		if hp_pairs[0][1] == 'operation' and all(tp[0][:1].isupper() for tp in hp_pairs[1:]):
+			return 0
+		if (
+			hp_pairs[0][1] == 'hospital'
+			and all(tp[0][:1].isupper() for tp in hp_pairs[1:])
+			and last_nt not in _FACILITY_OCCUPATION_OR_PART_FOLLOWERS
+		):
+			return 0
+		for i, (_, nt) in enumerate(hp_pairs[:-1]):
+			if (
+				nt == 'raf'
+				and (i == 0 or hp_pairs[i - 1][1] in {'squadron', 'sqn', 'no'})
+				and all(tp[0][:1].isupper() for tp in hp_pairs[i + 1:])
+			):
+				return i
+
+	# 4. Head-initial facilities ('Hotel Crillon', 'Camp Pontanezan', 'Fort Carroll', 'Mount Vernon')
 	for i, (_, nt) in enumerate(hp_pairs):
 		if nt in _AUG_HEAD_INITIAL_FACILITIES:
 			if i == len(hp_pairs) - 1:
 				return i
-			if nt in _AUG_GEO_FACILITY_PREFIXES and terminal_nt in _AUG_TERMINAL_FACILITY_NOUNS:
+			if nt in _AUG_GEO_FACILITY_PREFIXES and last_nt in _AUG_TERMINAL_FACILITY_NOUNS:
 				continue
 			if hp_pairs[i + 1][1] not in _FACILITY_OCCUPATION_OR_PART_FOLLOWERS:
 				return i
 	return None
 
-def _aug_strip_version_tail(toks: List[str]) -> List[str]:
+def _aug_strip_version_tail(toks: List[str], raw_toks: Optional[List[str]] = None) -> List[str]:
 	toks = list(toks)
+	raws = list(raw_toks) if raw_toks is not None else None
 	stripped_version = False
 	while len(toks) > 1:
+		raw_last = (_AUG_TRAILING_PUNCT.sub('', raws[-1]) or raws[-1]) if raws is not None else ''
 		if bool(_AUG_VERSION_RE.match(toks[-1])) or toks[-1] in _AUG_VERSION_WORDS:
 			if toks[-1][0].isdigit() and (
 				'/' in toks[-2]
@@ -2727,21 +2864,42 @@ def _aug_strip_version_tail(toks: List[str]) -> List[str]:
 			):
 				break
 			toks.pop()
+			if raws is not None:
+				raws.pop()
 			stripped_version = True
 			while len(toks) > 1 and toks[-1] in _AUG_VERSION_MARKERS:
 				toks.pop()
+				if raws is not None:
+					raws.pop()
+		elif raws is not None and bool(_AUG_BARE_ROMAN_VARIANT_RE.match(raw_last)):
+			toks.pop()
+			raws.pop()
+			stripped_version = True
+			while len(toks) > 1 and toks[-1] in _AUG_VERSION_MARKERS:
+				toks.pop()
+				raws.pop()
 		elif len(toks) > 2 and toks[-2] in _AUG_VERSION_MARKERS and (
-			any(ch.isdigit() for ch in toks[-1]) or bool(_AUG_ROMAN_VARIANT_RE.match(toks[-1]))
+			any(ch.isdigit() for ch in toks[-1])
+			or bool(_AUG_ROMAN_VARIANT_RE.match(toks[-1]))
+			or toks[-1] in {'lv', 'vl'}
 		):
 			toks.pop()
+			if raws is not None:
+				raws.pop()
 			stripped_version = True
 			while len(toks) > 1 and toks[-1] in _AUG_VERSION_MARKERS:
 				toks.pop()
+				if raws is not None:
+					raws.pop()
 		elif _AUG_SUBVARIANT_RE.match(toks[-1]) and any(ch.isdigit() for ch in toks[-2]) and not _AUG_ORDINAL_OR_YEAR_RE.match(toks[-2]):
 			toks.pop()
+			if raws is not None:
+				raws.pop()
 			stripped_version = True
 		elif toks[-1] in {'mk', 'ausf'}:
 			toks.pop()
+			if raws is not None:
+				raws.pop()
 			stripped_version = True
 		else:
 			break
@@ -2750,15 +2908,33 @@ def _aug_strip_version_tail(toks: List[str]) -> List[str]:
 	return toks
 
 def _aug_extract_base_pairs(raw_pairs: List[Tuple[str, str]]) -> Tuple[List[Tuple[str, str]], bool]:
-	"""Apply steps 1-4 (preposition cut, version/legal suffix strip, post-positive general, facility head)."""
+	"""Apply steps 1-4 (preposition cut, spaced-acronym join, version/legal suffix strip, post-positive general, facility head)."""
 	cut = len(raw_pairs)
 	for i, (_, nt) in enumerate(raw_pairs):
 		if i > 0 and nt in _CORE_PREPOSITIONS:
+			# Keep single-letter 'X of Y <Noun+>' acronyms intact ('K of C Float', 'K. OF C. AUDITORIUM COLLAPSE')
+			if (
+				i == 1
+				and nt == 'of'
+				and len(raw_pairs[0][1]) == 1
+				and len(raw_pairs) >= 4
+				and len(raw_pairs[2][1]) == 1
+			):
+				continue
 			cut = i
 			break
 	hp_pairs = raw_pairs[:cut]
 
-	norm_seq = _aug_strip_version_tail([nt for _, nt in hp_pairs])
+	# Collapse spaced single-letter acronyms ('Y M C A', 'A. R. C.', 'R. O. T. C.') before version stripping
+	if len(hp_pairs) >= 3 and all(len(nt) == 1 and nt.isalpha() for _, nt in hp_pairs):
+		joined_raw = ''.join(rt for rt, _ in hp_pairs)
+		joined_norm = ''.join(nt for _, nt in hp_pairs)
+		return [(joined_raw, joined_norm)], False
+
+	norm_seq = _aug_strip_version_tail(
+		[nt for _, nt in hp_pairs],
+		raw_toks=[rt for rt, _ in hp_pairs],
+	)
 	hp_pairs = hp_pairs[:len(norm_seq)]
 
 	if len(hp_pairs) >= 2 and hp_pairs[-1][1] == 'general' and hp_pairs[-2][1] in _AUG_POSTPOSITIVE_GENERAL_TITLES:
@@ -2799,8 +2975,8 @@ def _aug_head_from_pairs(
 			clean_prev = _AUG_TRAILING_PUNCT.sub('', prev_rt) or prev_rt
 			clean_last = _AUG_TRAILING_PUNCT.sub('', last_rt) or last_rt
 			return f"{prev_nt}{last_nt}", f"{clean_prev} {clean_last}"
-	facet_stem = last_nt if last_nt in _AUG_FACET_HEADS else _stem_token(last_nt)
-	if facet_stem in _AUG_FACET_HEADS:
+	facet_stem = last_nt if last_nt in _AUG_COMPOUND_HEADS else _stem_token(last_nt)
+	if facet_stem in _AUG_COMPOUND_HEADS:
 		if len(hp_pairs) >= 2:
 			prev_rt, prev_nt = hp_pairs[-2]
 			if prev_nt and prev_nt not in _CORE_PREPOSITIONS and prev_nt not in _AUG_FACET_MODIFIER_SKIP:
@@ -2820,7 +2996,7 @@ def _aug_head_from_pairs(
 					clean_obj = _AUG_TRAILING_PUNCT.sub('', obj_rt) or obj_rt
 					clean_last = _AUG_TRAILING_PUNCT.sub('', last_rt) or last_rt
 					return f"{obj_nt} {facet_stem}", f"{clean_obj} {clean_last}"
-	return last_nt, None
+	return _AUG_FACILITY_ABBREV_MAP.get(last_nt, last_nt), None
 
 def _aug_appositive_fallback(
 	hp_pairs: List[Tuple[str, str]],
@@ -2837,19 +3013,26 @@ def _aug_appositive_fallback(
 		if not (raw_head_counts[h] == 1 or (raw_head_counts[h] <= 2 and untitled_head_counts[h] == 0)):
 			return None
 	for i, (_, nt) in enumerate(hp_pairs[:-1]):
-		stem_nt = _stem_token(nt)
+		canon_nt = _AUG_TITLE_ABBREV_MAP.get(nt, nt)
+		stem_nt = _stem_token(canon_nt)
 		if nt not in _AUG_APPOSITIVE_TITLES and stem_nt not in _AUG_APPOSITIVE_TITLES:
+			continue
+		next_nt = hp_pairs[i + 1][1]
+		if (
+			(nt in _AUG_COMPOUND_TITLE_MODIFIERS or canon_nt in _AUG_COMPOUND_TITLE_MODIFIERS)
+			and (next_nt in _AUG_APPOSITIVE_TITLES or _stem_token(_AUG_TITLE_ABBREV_MAP.get(next_nt, next_nt)) in _AUG_APPOSITIVE_TITLES)
+		):
 			continue
 		if any(pt in _AUG_SHIP_PREFIXES for _, pt in hp_pairs[:i]):
 			continue
 		tail = hp_pairs[i + 1:]
-		if tail and all(
-			tp[0][:1].isupper()
+		if tail and tail[-1][0][:1].isupper() and all(
+			(tp[0][:1].isupper() or tp[1] in _AUG_SURNAME_PARTICLES)
 			and tp[1] not in _AUG_FACILITY_EVENT_FOLLOWERS
 			and not any(ch.isdigit() for ch in tp[1])
 			for tp in tail
 		):
-			target_title = stem_nt if (known_vocab and stem_nt in known_vocab) else nt
+			target_title = stem_nt if (known_vocab and stem_nt in known_vocab) else canon_nt
 			if raw_head_counts is None or raw_head_counts.get(target_title, 0) >= 2 or target_title in _AUG_APPOSITIVE_TITLES:
 				return target_title, hp_pairs[:i + 1]
 	return None
@@ -6454,6 +6637,7 @@ def _pick_best_candidate(
 	freq_gain_guard: float,
 	sim_gap_guard: float,
 	min_virtual_flip_containment: float = 0.10,
+	max_freq_sim_loss: float = 0.06,
 ) -> Dict[str, Any]:
 	"""
 	Composite argmax + frequency guard (only when frequency flipped the decision).
@@ -6488,8 +6672,13 @@ def _pick_best_candidate(
 		gain = raw_freqs[composite_idx] / max(raw_freqs[nofreq_idx], 1)
 		cont_scores = scores.get('cont_scores')
 		comp_cont = float(cont_scores[composite_idx]) if cont_scores is not None else 1.0
+		best_real_sim = float(similarities[:cluster_size].max())
+		sim_loss = best_real_sim - float(similarities[composite_idx])
 		if gain < freq_gain_guard:
 			freq_guard = f'reverted ({gain:.1f}x < {freq_gain_guard:.0f}x)'
+			best_idx = nofreq_idx
+		elif not virtual_flags[composite_idx] and sim_loss >= max_freq_sim_loss:
+			freq_guard = f'reverted (sim loss {sim_loss:.3f} >= {max_freq_sim_loss:.2f})'
 			best_idx = nofreq_idx
 		elif (
 			virtual_flags[nofreq_idx]
@@ -7010,6 +7199,9 @@ def assign_canonical_labels(
 		for l in lbls:
 			lbl_lower = (l == l.lower())
 			l = re.sub(r'(?:[A-Za-z]\.){2,}[A-Za-z]?', lambda mo: mo.group(0).replace('.', ''), l)   # 'U.S.S.' -> 'USS'
+			# Normalize saint prefix variants ('S. Sebastian' / 'St. Sebastian' / 'Saint Sebastian')
+			l = re.sub(r'\b(?:St\.?|Ste\.?|Sainte?)\s+(?=[A-Z])', 'saint ', l)
+			l = re.sub(r'^S\.\s+(?=[A-Z][a-z]+$)', 'saint ', l)
 
 			# Normalize number-unit spacing so '88mm', '88 mm', '105mm' parse consistent numbers
 			l = re.sub(r'(\d+)\s*(mm|cm|in|inch|inches|hp|ton|tons|pdr|pounder)\b', r'\1 \2', l, flags=re.IGNORECASE)
@@ -7089,6 +7281,8 @@ def assign_canonical_labels(
 			toks.pop()
 		return toks
 
+	_SAINT_PREFIXES = {'st', 'ste', 'saint', 'sainte', 's', 'san', 'santa', 'santo'}
+
 	def _head_suffix_core(lbls: List[str], threshold: int):
 		"""Route 1: shared contiguous suffix of the members' head phrases.
 
@@ -7110,6 +7304,47 @@ def assign_canonical_labels(
 				if not core:
 					continue
 				why = _core_rejection(core)
+				if why is None and len(core) == 1:
+					tok = core[0]
+					saint_hits = sum(1 for h in hps if len(h) >= 2 and h[-1] == tok and h[-2] in _SAINT_PREFIXES)
+					if saint_hits >= threshold:
+						why = 'saint_prefix_stripped'
+					elif (
+						tok not in _AUG_APPOSITIVE_TITLES
+						and _stem_token(tok) not in _AUG_APPOSITIVE_TITLES
+						and tok not in _AUG_FACILITY_EVENT_FOLLOWERS
+						and _stem_token(tok) not in _AUG_FACILITY_EVENT_FOLLOWERS
+					):
+						# Avoid stripping a shared personal title down to a bare surname
+						# ('Governor Earl Warren' / 'Gov. Fuller Warren' -> 'Warren',
+						#  'Capt. Harry' / 'Captain Harry' -> 'Harry') when a single canonical
+						# title precedes the capitalized surname in a strict majority (> 50%) of members.
+						title_counts: Counter = Counter()
+						for lbl, h in zip(lbls, hps):
+							if len(h) < 2 or h[-1] != tok:
+								continue
+							raw_toks = lbl.split()
+							if not raw_toks or not raw_toks[-1][:1].isupper():
+								continue
+							member_titles = set()
+							for ti, pt in enumerate(h[:-1]):
+								canon_pt = 'marshal' if pt == 'marshall' else _AUG_TITLE_ABBREV_MAP.get(pt, pt)
+								stem_pt = _stem_token(canon_pt)
+								if pt not in _AUG_APPOSITIVE_TITLES and canon_pt not in _AUG_APPOSITIVE_TITLES and stem_pt not in _AUG_APPOSITIVE_TITLES:
+									continue
+								if ti + 1 < len(h) - 1:
+									nxt = h[ti + 1]
+									if (
+										(pt in _AUG_COMPOUND_TITLE_MODIFIERS or canon_pt in _AUG_COMPOUND_TITLE_MODIFIERS)
+										and (nxt in _AUG_APPOSITIVE_TITLES or _stem_token(_AUG_TITLE_ABBREV_MAP.get(nxt, nxt)) in _AUG_APPOSITIVE_TITLES)
+									):
+										continue
+								member_titles.add(canon_pt)
+							for mt in member_titles:
+								title_counts[mt] += 1
+						strict_maj = max(2, (n // 2) + 1)
+						if title_counts and title_counts.most_common(1)[0][1] >= strict_maj:
+							why = 'title_prefix_stripped'
 				if why:
 					if support >= threshold:
 						blocked.append((' '.join(core), why))

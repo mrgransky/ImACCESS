@@ -149,6 +149,7 @@ os.environ["MIOPEN_FIND_MODE"] = "FAST"
 os.environ["MIOPEN_LOG_LEVEL"] = "3"
 
 import torch
+import torchvision.transforms as T
 import transformers as tfs
 
 dtypes = {
