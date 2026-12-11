@@ -2150,3 +2150,8 @@ def load_pickle(fpath: str, verbose: bool=False) -> object:
 		print(f"[ELAPSED_TIME] {time.time() - start_time:.3f} sec, {type(pickle_obj)} {file_size_mb:.3f}MB")
 	
 	return pickle_obj
+
+def load_prompt_template(prompt_file: str) -> str:
+	"""Load a prompt template from a plain-text file."""
+	with open(prompt_file, "r", encoding="utf-8") as f:
+		return f.read().strip()

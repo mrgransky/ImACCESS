@@ -43,41 +43,8 @@ with open('geographic_references.txt', 'r') as file_:
 	geographic_references = set([line.strip().lower() for line in file_ if line.strip()])
 STOPWORDS.update(geographic_references)
 
-PROMPT_TEMPLATE = """Extract no more than {k} prominent, concrete and visually grounded concepts (objects, tools, machinery, vehicles, vessels, aircraft, weapons, clothing, animals, occupations, activities, ceremonies, scenes, infrastructure, natural features) from the caption below.
-If the caption contains meaningful descriptors, prioritize multi-word concepts.
-If the caption lacks sufficient information, returning fewer concepts or even an empty list [] is better than excluded concepts.
-The caption may contain typos, misprints, or machine-translation errors. Never return a concept that is misspelled or malformed. If a concept looks corrupted, skip it.
-
-STRINGENTLY exclude concepts containing:
-  - proper names of individual people in any form: full names, initials, standalone surnames, mononyms, stage names, or aliases
-  - historical figures, monarchs, political or military leaders, diplomats, or public figures, even when famous
-  - honorifics, military ranks, or official titles paired with a personal name
-  - generic human category nouns lacking visual or occupational specificity
-  - family relationship terms
-  - typographical error, misprints, translation failures, or irregular orthography
-  - acronym, abbreviation, shorthand, truncation, or initialism
-  - generic building, room, facility, or classification numbers and markers
-  - vague and generic descriptor or container nouns which lack detail
-  - military units, echelons, or administrative formations
-  - roman numerals, ordinal numbers, quantities, counts, or measurements
-  - infrastructure/facility identifier, designator, serial number, brand, or model
-  - proper names given to specific objects, such as nicknames of vehicles or aircraft, manufacturer-prefixed part names, brand names, or named buildings
-  - dates, times, years, decades, or any temporal references
-  - geographical places such as country, commune, neighborhood, municipality, island, district, civil parish, borough, or town
-  - locations, routes, or directional terms
-  - nationalities, ethnicities, or religions
-  - underscores, snake_case, camelCase, kebab-case, slashes, or punctuation to join words.
-
-Named-entity handling:
-  - Whenever the caption names specific people, generalize to their observable uniforms, clothing, tools, occupations, roles, or activities instead of any personal name; return [] if the caption contains no other visually grounded concepts.
-
-Color handling:
-  - Remove color only if it is purely descriptive (white truck, blue sky).
-  - Preserve color terms when they are part of a standardized or semantic label (Red Cross, Blue Cross gas shell, Green Berets).
-
-Caption: {caption}
-
-Output ONLY a Python list of double-quoted strings containing concepts derived from the caption."""
+DEFAULT_PROMPT_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "prompt_template_llm.txt")
+PROMPT_TEMPLATE = load_prompt_template(DEFAULT_PROMPT_FILE)
 
 def _load_llm_(
 	model_id: str,
@@ -1856,12 +1823,17 @@ def main():
 	parser.add_argument("--max_keywords", '-mkw', type=int, default=3, help="Max number of keywords to extract")
 	parser.add_argument("--max_generated_tks", '-mgt', type=int, default=128, help="Max number of generated tokens")
 	parser.add_argument("--quantization_bits", '-qb', type=int, default=None, help="Quantization bits")
+	parser.add_argument("--prompt_file", '-pf', type=str, default=DEFAULT_PROMPT_FILE, help="Path to the prompt template .txt file")
 	parser.add_argument("--verbose", '-v', action='store_true', help="Verbose output")
 	parser.add_argument("--seed", type=int, default=42, help="Random seed for reproducibility [Default: 42]")
 	parser.add_argument("--debug", '-d', action='store_true', help="Debug mode")
 
 	args = parser.parse_args()
 	args.device = torch.device(args.device)
+
+	if args.prompt_file != DEFAULT_PROMPT_FILE:
+		global PROMPT_TEMPLATE
+		PROMPT_TEMPLATE = load_prompt_template(args.prompt_file)
 
 	if args.verbose:
 		print_args_table(args=args, parser=parser)

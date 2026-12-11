@@ -45,37 +45,8 @@ SYSTEM_PROMPT = (
 	"military leaders, titled individuals, or named locations."
 )
 
-PROMPT_TEMPLATE = """Extract no more than {k} prominent, concrete and visually grounded concepts (objects, tools, machinery, vehicles, vessels, aircraft, weapons, clothing, animals, occupations, activities, ceremonies, scenes, infrastructure, natural features) from the image.
-Prioritize multi-word concepts whenever possible.
-If the image lacks visually distinct concepts within these rules, returning fewer concepts or even an empty list [] is better than outputting excluded concepts.
-
-STRICT PROHIBITION:
-  - Never derive a concept that is misspelled or malformed. If the concept looks corrupted, skip it.
-  - NEVER identify or name any individual person, portrait subject, historical figure, monarch, or political or military leader, even if visually recognizable from appearance alone or from visible lettering.
-  - NEVER derive a concept from any written text, lettering, inscription, or marking visible in the image.
-    - This includes names painted on hulls or fuselages, carved or engraved inscriptions, dedications, signage, labels, plates, banners, watermarks, and captions.
-  - Never name an object or place merely because an inscription or label identifies it. Describe only what is visually recognizable.
-  - Discard any candidate concept that matches or paraphrases visible lettering before output.
-
-Constraints (STRICTLY CRITICAL):
-  - Exclude proper names of individual people in any form: full names, initials, standalone surnames, mononyms, honorifics, or rank-plus-name combinations
-  - Exclude historical figures, public officials, or military commanders even when recognizable by face or appearance; describe only observable clothing, uniforms, equipment, occupations, roles, or activities instead
-  - Exclude generic human category nouns, classifications, and family relationship terms lacking visual or occupational specificity
-  - Avoid typographical error, misprints, or irregular orthography
-  - Exclude geographical place, country, commune, neighborhood, municipality, island, district, borough, or town
-  - Exclude locations, routes, or directional terms
-  - Exclude geographical names
-  - Exclude dates, times, years, decades, or any temporal references
-  - Exclude generic concepts for image characteristics
-  - Refrain from using common environmental details
-  - Refrain from using underscores, snake_case, camelCase, kebab-case, slashes, or punctuation to join words
-  - Refrain from using counting expressions
-  - Avoid vague and generic descriptor or container nouns which lack detail
-  - Avoid purely demographic descriptors without contextual role.
-
-Reminder: return [] if no eligible concepts remain; never output text visible anywhere in the image or any proper name of a person.
-
-Output ONLY a Python list of double-quoted strings containing concepts derived from the visual content of the image."""
+DEFAULT_PROMPT_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "prompt_template_vlm.txt")
+PROMPT_TEMPLATE = load_prompt_template(DEFAULT_PROMPT_FILE)
 
 def _load_vlm_(
 	model_id: str,
@@ -1311,12 +1282,17 @@ def main():
 	parser.add_argument("--max_keywords", '-mkw', type=int, default=3, help="Max number of keywords to extract")
 	parser.add_argument("--max_generated_tks", '-mgt', type=int, default=64, help="Batch size for processing")
 	parser.add_argument("--quantization_bits", '-qb', type=int, default=None, help="Quantization bits")
+	parser.add_argument("--prompt_file", '-pf', type=str, default=DEFAULT_PROMPT_FILE, help="Path to the prompt template .txt file")
 	parser.add_argument("--verbose", '-v', action='store_true', help="Verbose output")
 	parser.add_argument("--seed", type=int, default=42, help="Random seed for reproducibility [Default: 42]")
 	# parser.add_argument("--debug", '-d', action='store_true', help="Debug mode")
 
 	args = parser.parse_args()
 	args.device = torch.device(args.device)
+
+	if args.prompt_file != DEFAULT_PROMPT_FILE:
+		global PROMPT_TEMPLATE
+		PROMPT_TEMPLATE = load_prompt_template(args.prompt_file)
 	if args.verbose:
 		print_args_table(args=args, parser=parser)
 		print(args)
