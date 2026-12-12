@@ -43,7 +43,7 @@ from data_prep import get_multi_label_stratified_split, build_shared_vocab_tier_
 
 # how to run [local] interactive:
 # $ python gt_kws_multimodal.py -csv /home/farid/datasets/WW_DATASETs/WWII_1939-09-01_1945-09-02/test.csv -llm "Qwen/Qwen3.5-4B" -llm_qb 4 -llm_bs 12 -vlm "Qwen/Qwen3.5-4B" -vlm_qb 4 -vlm_bs 6 -nw 12 -v
-# $ python gt_kws_multimodal.py -csv /home/farid/datasets/WW_DATASETs/WWII_1939-09-01_1945-09-02/test.csv -llm "Qwen/Qwen3.5-2B" -llm_bs 4 -vlm "Qwen/Qwen3.5-2B" -vlm_bs 6 -nw 4 -v
+# $ python gt_kws_multimodal.py -csv /home/farid/datasets/WW_DATASETs/WWII_1939-09-01_1945-09-02/test.csv -llm "empero-ai/Qwen3.8-2B-Distill" -llm_bs 4 -vlm "empero-ai/Qwen3.8-2B-Distill" -vlm_bs 6 -nw 4 -v
 
 # nohup:
 # SMU
@@ -52,6 +52,7 @@ from data_prep import get_multi_label_stratified_split, build_shared_vocab_tier_
 
 # EUROPEANA:
 # $ nohup python -u gt_kws_multimodal.py -csv /home/farid/datasets/WW_DATASETs/EUROPEANA_1900-01-01_1970-12-31/metadata_multi_label.csv -llm "Qwen/Qwen3.5-4B" -llm_qb 4 -llm_bs 8 -vlm "Qwen/Qwen3.5-4B" -vlm_qb 4 -vlm_bs 6 -nw 12 -v > logs/mm_annot_europeana.txt & 
+# $ nohup python -u gt_kws_multimodal.py -csv /home/farid/datasets/WW_DATASETs/EUROPEANA_1900-01-01_1970-12-31/metadata_multi_label.csv -llm "empero-ai/Qwen3.8-2B-Distill" -llm_bs 8 -vlm "empero-ai/Qwen3.8-2B-Distill" -vlm_bs 6 -nw 12 -v > logs/mm_annot_europeana.txt & 
 # $ nohup python -u gt_kws_multimodal.py -csv /home/farid/datasets/WW_DATASETs/EUROPEANA_1900-01-01_1970-12-31/metadata_multi_label.csv -llm "Qwen/Qwen3.5-2B" -llm_bs 8 -vlm "Qwen/Qwen3.5-2B" -vlm_bs 6 -nw 12 -v > logs/mm_annot_europeana.txt & 
 
 # wwii_small
@@ -485,7 +486,7 @@ def main():
 	parser.add_argument("--llm_max_generated_tks", '-llm_mgt', type=int, default=128, help="Max number of generated tokens using LLM")
 	parser.add_argument("--llm_quantization_bits", '-llm_qb', type=int, default=None, help="LLM Quantization bits")
 	parser.add_argument("--vlm_model_id", '-vlm', type=str, default="Qwen/Qwen2-VL-2B-Instruct", help="HuggingFace Vision-Language model ID")
-	parser.add_argument("--vlm_max_generated_tks", '-vlm_mgt', type=int, default=36, help="Max number of generated tokens using VLM")
+	parser.add_argument("--vlm_max_generated_tks", '-vlm_mgt', type=int, default=96, help="Max number of generated tokens using VLM")
 	parser.add_argument("--vlm_batch_size", '-vlm_bs', type=int, default=2, help="Batch size for visual processing using VLM (adjust based on GPU memory)")
 	parser.add_argument("--vlm_quantization_bits", '-vlm_qb', type=int, default=None, help="LLM Quantization bits")
 	parser.add_argument("--digit_filtering", '-dig_flt', type=str, default="strategic", help="'aggressive' or 'strategic' filtering of digitized keywords")

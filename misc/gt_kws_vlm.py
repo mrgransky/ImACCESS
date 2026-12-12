@@ -555,7 +555,7 @@ def parse_vlm_response(
 		return None
 
 	if verbose:
-		nl = '' if isinstance(ast.literal_eval(raw_response), list) else '\n'
+		nl = '\n' if '\n' in raw_response else ''
 		print(f"\n{model_id} VLM RESPONSE: {nl}{raw_response}\n")
 
 	# ------------------------------------------------------------------
@@ -602,6 +602,21 @@ def parse_vlm_response(
 	if not inner:
 		if verbose:
 			print("[ERROR] Selected list is empty")
+		return None
+
+	# Reject degenerate prompt-echo / instruction-summary outputs before parsing
+	inner_low = re.sub(r"\s+", " ", inner.lower())
+	_PROMPT_ECHO_MARKERS = (
+		"analyze the image",
+		"visually grounded concepts",
+		"prioritize multi-word concepts",
+		"return a list of concept",
+		"output only a python list",
+		"exclude names, places, dates",
+	)
+	if any(marker in inner_low for marker in _PROMPT_ECHO_MARKERS):
+		if verbose:
+			print("[WARN] Rejected degenerate prompt-echo response")
 		return None
 
 	parsed_items: Optional[List[str]] = None

@@ -5850,8 +5850,9 @@ def _resolve_shared_canonicals(
 				print(
 					f"cluster {c:5d} "
 					f"anchor_sim: {anchor_sim[j]:.4f} "
-					f"evidence: {evidence[c]:<5}{tag:<40}"
-					f"{cluster_members[c][:12]}"
+					f"evidence: {evidence[c]:<5}"
+					f"{tag!r:<45}"
+					f"{cluster_members[c][:13]}"
 				)
 
 	if verbose:

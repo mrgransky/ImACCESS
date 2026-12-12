@@ -4,8 +4,10 @@ from nlp_utils import get_enriched_description
 # how to run [local]:
 # with description:
 # python gt_kws_llm.py -desc "Exhausted Marine weeping atop of Hill 200" -llm "Qwen/Qwen3.5-4B" -qb 4 -v
+# python gt_kws_llm.py -desc "Exhausted Marine weeping atop of Hill 200" -llm "empero-ai/Qwen3.8-2B-Distill" -v
 
 # large model:
+# python gt_kws_llm.py -desc "Exterior of Building #325. After explosion and fire, Picatinny Arsenal, July 10, 1926." -llm "Qwen/Qwen4-35B-A3B" -v
 # python gt_kws_llm.py -desc "Exterior of Building #325. After explosion and fire, Picatinny Arsenal, July 10, 1926." -llm "NousResearch/Arete-27B" -v
 # python gt_kws_llm.py -desc "Exterior of Building #325. After explosion and fire, Picatinny Arsenal, July 10, 1926." -llm "empero-ai/Qwen3.8-35B-A3B-Distilled" -v
 
@@ -428,6 +430,21 @@ def get_prompt(
 
 	return text
 
+def _strip_embedded_newlines(df: pd.DataFrame) -> pd.DataFrame:
+	"""Flatten embedded CR/LF in string cells (and string list items) so each CSV row is one physical line."""
+	def _clean_val(v):
+		if isinstance(v, str):
+			return re.sub(r"\s*[\r\n]+\s*", " ", v).strip()
+		if isinstance(v, list):
+			return [re.sub(r"\s*[\r\n]+\s*", " ", x).strip() if isinstance(x, str) else x for x in v]
+		return v
+
+	df_clean = df.copy()
+	for col in df_clean.columns:
+		if df_clean[col].dtype == object or pd.api.types.is_string_dtype(df_clean[col]):
+			df_clean[col] = df_clean[col].map(_clean_val)
+	return df_clean
+
 def parse_llm_response(
 	model_id: str,
 	llm_response: str,
@@ -436,7 +453,7 @@ def parse_llm_response(
 ):
 	if verbose:
 		# print(f"\nRaw Caption:\n{caption}")
-		nl = '' if isinstance(ast.literal_eval(llm_response), list) else '\n'
+		nl = '\n' if '\n' in llm_response else ''
 		print(f"\n{model_id} LLM RESPONSE {nl}{llm_response}\n")
 
 	# Step 1: Find the assistant's response
@@ -858,7 +875,8 @@ def get_llm_based_labels_debug(
 	if csv_file:
 		output_csv = csv_file.replace(".csv", "_llm_keywords.csv")
 		df['llm_keywords'] = all_keywords
-		df.to_csv(output_csv, index=False)
+		df = _strip_embedded_newlines(df)
+		df.to_csv(output_csv, index=False, lineterminator="\n")
 
 		# try:
 		# 	df.to_excel(output_csv.replace('.csv', '.xlsx'), index=False)
@@ -1509,7 +1527,8 @@ def get_llm_based_labels_slow(
 	if csv_file:
 		output_csv = csv_file.replace(".csv", "_llm_keywords.csv")
 		df['llm_keywords'] = results
-		df.to_csv(output_csv, index=False)
+		df = _strip_embedded_newlines(df)
+		df.to_csv(output_csv, index=False, lineterminator="\n")
 		if verbose:
 			print(f"Saved {len(results)} keywords to {output_csv} {df.shape}\n{list(df.columns)}")
 			print(df.info(verbose=verbose, memory_usage="deep"))
@@ -1790,7 +1809,8 @@ def get_llm_based_labels(
 
 	if csv_file:
 		df["llm_keywords"] = results
-		df.to_csv(output_csv, index=False)
+		df = _strip_embedded_newlines(df)
+		df.to_csv(output_csv, index=False, lineterminator="\n")
 		# Remove checkpoint file on successful completion
 		if ckpt_path and os.path.exists(ckpt_path):
 			try:

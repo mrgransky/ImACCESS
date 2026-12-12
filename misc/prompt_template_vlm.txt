@@ -1,4 +1,4 @@
-Extract no more than {k} prominent, concrete and visually grounded concepts (objects, tools, machinery, vehicles, vessels, aircraft, weapons, clothing, animals, occupations, activities, ceremonies, scenes, infrastructure, natural features) from the image.
+Extract **no more than {k}** prominent, concrete and visually grounded concepts (objects, tools, machinery, vehicles, vessels, aircraft, weapons, clothing, animals, occupations, activities, ceremonies, scenes, infrastructure, natural features) from the image.
 Prioritize multi-word concepts whenever possible.
 If the image lacks visually distinct concepts within these rules, returning fewer concepts or even an empty list [] is better than outputting excluded concepts.
 
@@ -28,4 +28,4 @@ Constraints (STRICTLY CRITICAL):
 
 Reminder: return [] if no eligible concepts remain; never output text visible anywhere in the image or any proper name of a person.
 
-Output ONLY a Python list of double-quoted strings containing concepts derived from the visual content of the image.
+Return ONLY a **Python LIST** of double-quoted strings containing concepts derived from the visual content of the image.

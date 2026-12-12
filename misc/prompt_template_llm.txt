@@ -1,4 +1,4 @@
-Extract no more than {k} prominent, concrete and visually grounded concepts (objects, tools, machinery, vehicles, vessels, aircraft, weapons, clothing, animals, occupations, activities, ceremonies, scenes, infrastructure, natural features) from the caption below.
+Extract **no more than {k}** prominent, concrete and visually grounded concepts (objects, tools, machinery, vehicles, vessels, aircraft, weapons, clothing, animals, occupations, activities, ceremonies, scenes, infrastructure, natural features) from the caption below.
 If the caption contains meaningful descriptors, prioritize multi-word concepts.
 If the caption lacks sufficient information, returning fewer concepts or even an empty list [] is better than excluded concepts.
 The caption may contain typos, misprints, or machine-translation errors. Never return a concept that is misspelled or malformed. If a concept looks corrupted, skip it.
@@ -32,4 +32,4 @@ Color handling:
 
 Caption: {caption}
 
-Output ONLY a Python list of double-quoted strings containing concepts derived from the caption.
+Return ONLY a **Python LIST** of double-quoted strings containing concepts derived from the caption.
