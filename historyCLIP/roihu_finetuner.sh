@@ -74,7 +74,7 @@
 ##SBATCH --array=0-5 # only zero_shot and probe for debugging label similarity
 ##SBATCH --array=12-14 # LoRA+
 ##SBATCH --array=27-29 # tip_adapter_f requires mem > 256G
-#SBATCH --array=18-20 # dora
+##SBATCH --array=18-20 # dora
 ##SBATCH --array=9-23 # low-rank adaptation
 ##SBATCH --array=3-5 # probe
 ##SBATCH --array=9-11 # lora
