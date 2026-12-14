@@ -236,7 +236,6 @@ def _hash_single_image(path: str) -> Tuple[Optional[str], Optional[int]]:
 	except Exception:
 		return None, None
 
-
 def compute_image_hashes(
 	img_paths: List[str],
 	num_workers: int = 20,
@@ -264,7 +263,6 @@ def compute_image_hashes(
 			f"| unique_sha256={n_unique_sha:,} (exact byte dups={n_valid - n_unique_sha:,})"
 		)
 	return shas, (dhashes, valid_dhash)
-
 
 def find_dhash_near_duplicates(
 	dhashes: np.ndarray,
@@ -379,7 +377,6 @@ def find_dhash_near_duplicates(
 		)
 	return edge_list
 
-
 class _SimpleImagePathDataset(torch.utils.data.Dataset):
 	def __init__(self, img_paths: List[str], preprocess):
 		self.img_paths = img_paths
@@ -395,7 +392,6 @@ class _SimpleImagePathDataset(torch.utils.data.Dataset):
 				return idx, self.preprocess(img.convert("RGB")), True
 		except Exception:
 			return idx, torch.zeros(3, 224, 224), False
-
 
 def compute_clip_visual_near_duplicates(
 	img_paths: List[str],
@@ -533,7 +529,6 @@ def compute_clip_visual_near_duplicates(
 			f"(mutual cos >= {cos_threshold} or cos >= 0.985) in {time.time() - t1:.1f}s"
 		)
 	return edges_sorted, embs
-
 
 # =============================================================================
 # E3: Multi-Signal Leakage-Control Grouping + Group-Aware Stratified 3-Way Split
@@ -984,7 +979,6 @@ def group_aware_multilabel_stratified_split(
 
 	return assigned, split_audit
 
-
 # =============================================================================
 # E2: Train-Only Canonicalization + Frozen Centroid Projection for Val/Test
 # =============================================================================
@@ -1277,7 +1271,6 @@ def fit_train_and_project_heldout(
 
 	return train_canon, val_canon, test_canon, source_audit
 
-
 # =============================================================================
 # Train-Only RGB Normalization Stats (Strictly Zero Leakage)
 # =============================================================================
@@ -1324,11 +1317,6 @@ def compute_train_rgb_stats(
 	if verbose:
 		print(f"[E2:RGB] Train-only RGB stats (n={len(means):,}): mean={mean_l}, std={std_l}")
 	return mean_l, std_l
-
-
-# =============================================================================
-# Main Orchestrator
-# =============================================================================
 
 def main():
 	parser = argparse.ArgumentParser(
@@ -1663,7 +1651,6 @@ def main():
 	print(f"  ├─ Audit: {audit_path}")
 	print(f"  └─ Total elapsed: {full_audit['elapsed_sec']:.1f}s")
 	print("=" * 88)
-
 
 if __name__ == "__main__":
 	main()
