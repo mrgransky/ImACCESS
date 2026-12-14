@@ -78,7 +78,6 @@ def pretrain_single_label(
 		verbose=verbose,
 		embeddings_cache=embeddings_cache,
 		is_training=False,
-		model_hash=get_model_hash(model),
 	)
 	if verbose:
 		print(json.dumps(validation_results, indent=2, ensure_ascii=False))

@@ -1363,7 +1363,8 @@ def get_validation_metrics(
 	embeddings_cache: tuple = None,
 	lora_params: Optional[Dict] = None,
 	is_training: bool = False,
-	model_hash: str = None,
+	model_hash: Optional[str] = None,
+	save_embedding_cache: bool = False,
 	min_number_samples: int = int(2e4),
 	class_embeds_override: Optional[torch.Tensor] = None,
 	use_probe_logits: bool = False,
@@ -1410,18 +1411,22 @@ def get_validation_metrics(
 			print(f"[WARNING] {n_collide} class names collide after lowercasing -> identical text embeddings / ranking ties")
 
 
-	cache_file = os.path.join(
-		cache_dir,
-		f"{dataset_name}_"
-		f"{finetune_strategy}_"
-		f"{model_arch_name.replace('/', '_')}_"
-		f"bs_{validation_loader.batch_size}_"
-		f"nw_{num_workers}_"
-		f"val_emb.pt"
-	)
+	if not is_training and model_hash is None:
+		model_hash = get_model_hash(model)
 
-	if model_hash:
-		cache_file = cache_file.replace(".pt", f"_{model_hash}.pt")
+	cache_file = None
+	if not is_training and save_embedding_cache:
+		cache_file = os.path.join(
+			cache_dir,
+			f"{dataset_name}_"
+			f"{finetune_strategy}_"
+			f"{model_arch_name.replace('/', '_')}_"
+			f"bs_{validation_loader.batch_size}_"
+			f"nw_{num_workers}_"
+			f"val_emb.pt"
+		)
+		if model_hash:
+			cache_file = cache_file.replace(".pt", f"_{model_hash}.pt")
 	
 	# Step 2: Load or compute embeddings
 	cache_loaded = False
@@ -1433,7 +1438,7 @@ def get_validation_metrics(
 		cache_loaded = True
 		if verbose:
 			print(f"Embeddings cache loaded from provided embeddings_cache: {type(embeddings_cache)}")	
-	elif not is_training and os.path.exists(cache_file) and not force_recompute:
+	elif cache_file and os.path.exists(cache_file) and not force_recompute:
 		if verbose:
 			print(f"Loading cached embeddings from {cache_file}")
 		try:
@@ -1985,7 +1990,7 @@ def get_embeddings(
 	model: torch.nn.Module,
 	validation_loader: torch.utils.data.DataLoader,
 	device: torch.device,
-	cache_file: str,
+	cache_file: Optional[str] = None,
 	max_batches=None,
 	verbose: bool=False,
 ):
@@ -2046,60 +2051,61 @@ def get_embeddings(
 	if verbose:
 		print(f"Elapsed: {time.time() - t0:.1f} s")
 
-	# ========== DISK SPACE CHECK ==========
-	cache_dir = os.path.dirname(os.path.abspath(cache_file))
-	should_save = True
-	
-	try:
-		# 1. Calculate exact tensor footprint in bytes
-		tensor_bytes = (
-			(all_image_embeds.numel() * all_image_embeds.element_size()) +
-			(all_labels.numel() * all_labels.element_size())
-		)
-		
-		# 2. Add 25% safety margin + 300MB buffer for temp file during save
-		estimated_bytes = int(tensor_bytes * 1.25 + 300 * 1024**2)
-		estimated_gb = estimated_bytes / (1024 ** 3)
-		
-		# 3. Check free space on the target directory
-		free_bytes = shutil.disk_usage(cache_dir).free
-		
-		# 4. Account for existing file that will be overwritten
-		if os.path.exists(cache_file):
-			existing_size = os.path.getsize(cache_file)
-			free_bytes += existing_size
-			if verbose:
-				print(f"[DISK CHECK] Existing cache file will be overwritten: {existing_size / (1024**3):.2f} GB freed")
-		
-		free_gb = free_bytes / (1024 ** 3)
-		
-		if verbose:
-			print(f"[DISK CHECK] Est. cache size: {estimated_gb:.2f} GB | Effective free space: {free_gb:.2f} GB")
-		
-		# 5. If free space is below the required threshold, SKIP saving
-		if free_bytes < estimated_bytes:
-			if verbose:
-				print(f"[DISK CHECK] ⚠️ Skipping cache save: Insufficient disk space "
-					  f"(Need ~{estimated_gb:.2f} GB, have {free_gb:.2f} GB free at {cache_dir}).")
-			should_save = False
-			
-	except OSError as e:
-		# If OS-level check fails, warn but attempt to save anyway
-		if verbose:
-			print(f"[DISK CHECK] Warning: Could not verify disk space ({e}). Proceeding with save attempt...")
+	# ========== DISK SPACE CHECK & SAVE CACHE ==========
+	if cache_file:
+		cache_dir = os.path.dirname(os.path.abspath(cache_file))
+		should_save = True
 
-	# ========== SAVE CACHE ==========
-	if should_save:
 		try:
-			torch.save({'image_embeds': all_image_embeds, 'labels': all_labels}, cache_file)
+			# 1. Calculate exact tensor footprint in bytes
+			tensor_bytes = (
+				(all_image_embeds.numel() * all_image_embeds.element_size()) +
+				(all_labels.numel() * all_labels.element_size())
+			)
+
+			# 2. Add 25% safety margin + 300MB buffer for temp file during save
+			estimated_bytes = int(tensor_bytes * 1.25 + 300 * 1024**2)
+			estimated_gb = estimated_bytes / (1024 ** 3)
+
+			# 3. Check free space on the target directory
+			free_bytes = shutil.disk_usage(cache_dir).free
+
+			# 4. Account for existing file that will be overwritten
+			if os.path.exists(cache_file):
+				existing_size = os.path.getsize(cache_file)
+				free_bytes += existing_size
+				if verbose:
+					print(f"[DISK CHECK] Existing cache file will be overwritten: {existing_size / (1024**3):.2f} GB freed")
+
+			free_gb = free_bytes / (1024 ** 3)
+
 			if verbose:
-				print(f"[SAVED] {cache_file}")
-		except Exception as e:
+				print(f"[DISK CHECK] Est. cache size: {estimated_gb:.2f} GB | Effective free space: {free_gb:.2f} GB")
+
+			# 5. If free space is below the required threshold, SKIP saving
+			if free_bytes < estimated_bytes:
+				if verbose:
+					print(f"[DISK CHECK] ⚠️ Skipping cache save: Insufficient disk space "
+						  f"(Need ~{estimated_gb:.2f} GB, have {free_gb:.2f} GB free at {cache_dir}).")
+				should_save = False
+
+		except OSError as e:
+			# If OS-level check fails, warn but attempt to save anyway
 			if verbose:
-				print(f"<!> ERROR Cache saving failed mid-write: {e}. Continuing without cache.")
-	else:
-		if verbose:
-			print(f"[SKIP] Cache file intentionally NOT saved to disk: {cache_file}")
+				print(f"[DISK CHECK] Warning: Could not verify disk space ({e}). Proceeding with save attempt...")
+
+		# ========== SAVE CACHE ==========
+		if should_save:
+			try:
+				torch.save({'image_embeds': all_image_embeds, 'labels': all_labels}, cache_file)
+				if verbose:
+					print(f"[SAVED] {cache_file}")
+			except Exception as e:
+				if verbose:
+					print(f"<!> ERROR Cache saving failed mid-write: {e}. Continuing without cache.")
+		else:
+			if verbose:
+				print(f"[SKIP] Cache file intentionally NOT saved to disk: {cache_file}")
 
 	return all_image_embeds, all_labels
 
@@ -2878,7 +2884,6 @@ def evaluate_best_model(
 		embeddings_cache=embeddings_cache if (model_source == "current" or use_tip_logits) else None,
 		lora_params=lora_params,
 		is_training=False, # Use cache for final evaluation/inference
-		model_hash=get_model_hash(model),
 		temperature=temperature,
 		class_embeds_override=None if (use_probe_logits or use_tip_logits) else class_embeds_override,
 		use_probe_logits=use_probe_logits,
@@ -2974,6 +2979,7 @@ def evaluate_best_model(
 			print("\n" + "#" * 100)
 			print(f"[HELD-OUT TEST EVALUATION] {getattr(effective_test_loader, 'name', 'TEST')} (source={model_source})")
 			print("#" * 100)
+
 		test_results = get_validation_metrics(
 			model=model,
 			validation_loader=effective_test_loader,
@@ -2985,7 +2991,6 @@ def evaluate_best_model(
 			force_recompute=True,
 			lora_params=lora_params,
 			is_training=False,
-			model_hash=get_model_hash(model),
 			temperature=temperature,
 			class_embeds_override=None if (use_probe_logits or use_tip_logits) else class_embeds_override,
 			use_probe_logits=use_probe_logits,

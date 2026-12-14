@@ -322,7 +322,6 @@ def progressive_finetune_single_label(
 			verbose=False,
 			max_in_batch_samples=get_max_samples(batch_size=validation_loader.batch_size, N=10, device=device),
 			is_training=True,
-			model_hash=get_model_hash(model),
 		)
 
 		if epoch == 0:
@@ -797,7 +796,6 @@ def full_finetune_single_label(
 			verbose=True,
 			max_in_batch_samples=get_max_samples(batch_size=validation_loader.batch_size, N=10, device=device),
 			is_training=True,
-			model_hash=get_model_hash(model),
 		)
 		in_batch_loss_acc_metrics_per_epoch = validation_results["in_batch_metrics"]
 		full_val_loss_acc_metrics_per_epoch = validation_results["full_metrics"]
@@ -1181,7 +1179,6 @@ def lora_finetune_single_label(
 			},
 			max_in_batch_samples=get_max_samples(batch_size=validation_loader.batch_size, N=10, device=device),
 			is_training=True,
-			model_hash=get_model_hash(model),
 		)
 		in_batch_loss_acc_metrics_per_epoch = validation_results["in_batch_metrics"]
 		full_val_loss_acc_metrics_per_epoch = validation_results["full_metrics"]
@@ -1606,7 +1603,6 @@ def lora_plus_finetune_single_label(
 			},
 			max_in_batch_samples=get_max_samples(batch_size=validation_loader.batch_size, N=10, device=device),
 			is_training=True,
-			model_hash=get_model_hash(model),
 		)
 		in_batch_loss_acc_metrics_per_epoch = validation_results["in_batch_metrics"]
 		full_val_loss_acc_metrics_per_epoch = validation_results["full_metrics"]
@@ -1996,7 +1992,6 @@ def vera_finetune_single_label(
 			},
 			max_in_batch_samples=get_max_samples(batch_size=validation_loader.batch_size, N=10, device=device),
 			is_training=True,
-			model_hash=get_model_hash(model),
 		)
 		in_batch_loss_acc_metrics_per_epoch = validation_results["in_batch_metrics"]
 		full_val_loss_acc_metrics_per_epoch = validation_results["full_metrics"]
@@ -2382,7 +2377,6 @@ def dora_finetune_single_label(
 			},
 			max_in_batch_samples=get_max_samples(batch_size=validation_loader.batch_size, N=10, device=device),
 			is_training=True,
-			model_hash=get_model_hash(model),
 		)
 		in_batch_loss_acc_metrics_per_epoch = validation_results["in_batch_metrics"]
 		full_val_loss_acc_metrics_per_epoch = validation_results["full_metrics"]
@@ -2769,7 +2763,6 @@ def ia3_finetune_single_label(
 			},
 			max_in_batch_samples=get_max_samples(batch_size=validation_loader.batch_size, N=10, device=device),
 			is_training=True,
-			model_hash=get_model_hash(model),
 		)
 		in_batch_loss_acc_metrics_per_epoch = validation_results["in_batch_metrics"]
 		full_val_loss_acc_metrics_per_epoch = validation_results["full_metrics"]
@@ -3206,7 +3199,6 @@ def clip_adapter_finetune_single_label(
 				verbose=True,
 				max_in_batch_samples=get_max_samples(batch_size=validation_loader.batch_size, N=10, device=device),
 				is_training=True,
-				model_hash=get_model_hash(model),
 			)
 			in_batch_loss_acc_metrics_per_epoch = validation_results["in_batch_metrics"]
 			full_val_loss_acc_metrics_per_epoch = validation_results["full_metrics"]
@@ -3797,7 +3789,6 @@ def tip_adapter_finetune_single_label(
 			verbose=True,
 			max_in_batch_samples=get_max_samples(batch_size=validation_loader.batch_size, N=10, device=device),
 			is_training=True,
-			model_hash=get_model_hash(model),
 		)
 		
 		in_batch_loss_acc_metrics_per_epoch = validation_results["in_batch_metrics"]

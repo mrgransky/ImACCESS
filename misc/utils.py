@@ -274,28 +274,38 @@ def get_model_kwargs(model_cls: Optional[Any] = None, verbose: bool = True):
 	return attention, dtype
 
 def clean_cache(directory: str, strategy: str, verbose: bool = False):
-	# Clean up any available JSON/PT/PTH files before finishing
-	json_files = glob.glob(os.path.join(directory, "*.json"))
+	# Clean up embedding (.pt) and retrieval-metric cache (*_retrieval_metrics.json) files for this strategy
 	pt_files = glob.glob(os.path.join(directory, "*.pt"))
-	pth_files = glob.glob(os.path.join(directory, "*.pth"))
-	cleanup_files = (
-		pt_files
-		# + pth_files
-		# + json_files
-	)
-	if cleanup_files:
-		if verbose:
-			print(f"Cleaning cache in {directory}")
+	metrics_cache_files = glob.glob(os.path.join(directory, "*_retrieval_metrics.json"))
+	cleanup_files = pt_files + metrics_cache_files
 
-		for f in cleanup_files:
-			if os.path.basename(f).startswith(f"{strategy}_ViT"):
+	if not cleanup_files:
+		return
+
+	if verbose:
+		print(f"Cleaning cache in {directory} for strategy={strategy}")
+
+	# Match exact strategy token followed by CLIP arch prefix (ViT / RN) so e.g. 'lora' never matches 'lora_plus'
+	strategy_arch_pat = re.compile(rf"(?:^|_){re.escape(strategy)}_(?:ViT|RN)")
+
+	for f in cleanup_files:
+		bname = os.path.basename(f)
+		is_pt_cache = bname.endswith(".pt") and (
+			bname.startswith(f"{strategy}_ViT")
+			or bname.startswith(f"{strategy}_RN")
+			or ("_val_emb" in bname and bool(strategy_arch_pat.search(bname)))
+		)
+		is_metrics_cache = bname.endswith("_retrieval_metrics.json") and bool(
+			re.match(rf"^{re.escape(strategy)}_(?:ViT|RN)", bname)
+		)
+		if is_pt_cache or is_metrics_cache:
+			if verbose:
+				print(f">> Removing {f}")
+			try:
+				os.remove(f)
+			except Exception as e:
 				if verbose:
-					print(f">> Removing {f}")
-				try:
-					os.remove(f)
-				except Exception as e:
-					if verbose:
-						print(f"[WARNING] Failed to remove {f}: {e}")
+					print(f"[WARNING] Failed to remove {f}: {e}")
 
 def save_tiered_retrieval_metrics(
 	best_model_result: Dict,

@@ -1308,7 +1308,6 @@ def full_finetune_multi_label(
 			finetune_strategy=mode,
 			cache_dir=results_dir,
 			is_training=True,
-			model_hash=get_model_hash(model),
 			temperature=temperature,
 			verbose=verbose,
 		)
@@ -1835,7 +1834,6 @@ def lora_finetune_multi_label(
 				"lora_dropout": lora_dropout,
 			},
 			is_training=True,
-			model_hash=get_model_hash(model),
 			temperature=temperature,
 			verbose=verbose,
 		)
@@ -2593,7 +2591,6 @@ def lora_plus_finetune_multi_label(
 				"lora_plus_lambda": lora_plus_lambda,
 			},
 			is_training=True,
-			model_hash=get_model_hash(model),
 			temperature=temperature,
 			verbose=verbose,
 		)
@@ -3173,7 +3170,6 @@ def rslora_finetune_multi_label(
 				"lora_dropout": lora_dropout,
 			},
 			is_training=True,
-			model_hash=get_model_hash(model),
 			temperature=temperature,
 			verbose=verbose,
 		)
@@ -3712,7 +3708,6 @@ def dora_finetune_multi_label(
 				"lora_dropout": lora_dropout,
 			},
 			is_training=True,
-			model_hash=get_model_hash(model),
 			temperature=temperature,
 			verbose=verbose,
 		)
@@ -4317,7 +4312,6 @@ def vera_finetune_multi_label(
 				"lora_dropout": lora_dropout,
 			},
 			is_training=True,
-			model_hash=get_model_hash(model),
 			temperature=temperature,
 			verbose=verbose,
 		)
@@ -4931,7 +4925,6 @@ def ia3_finetune_multi_label(
 			finetune_strategy=mode,
 			cache_dir=results_dir,
 			is_training=True,
-			model_hash=get_model_hash(model),
 			temperature=temperature,
 			verbose=verbose,
 		)
@@ -5529,7 +5522,6 @@ def clip_adapter_finetune_multi_label(
 			finetune_strategy=clip_adapter_method,
 			cache_dir=results_dir,
 			is_training=True,
-			model_hash=get_model_hash(model),
 			temperature=temperature,
 			class_embeds_override=val_class_embeds if text_adapter_active else None,
 			verbose=verbose,
@@ -6372,7 +6364,6 @@ def tip_adapter_finetune_multi_label(
 			cache_dir=results_dir,
 			embeddings_cache=(val_feats, None),
 			is_training=True,
-			model_hash=get_model_hash(model),
 			temperature=temperature,
 			use_tip_logits=True,
 			verbose=verbose,
