@@ -1,4 +1,5 @@
 #!/bin/bash
+
 #SBATCH --account=project_2009043
 #SBATCH --job-name=leak_free_prep
 #SBATCH --output=/scratch/project_2004072/ImACCESS/trash/logs/%x.out
@@ -15,7 +16,7 @@
 set -euo pipefail
 
 # How to run:
-# $ sbatch leak_free_prep.sbatch /scratch/project_2004072/ImACCESS/WW_DATASETs/HISTORY_X4
+# $ sbatch leak_free_prep.sh /scratch/project_2004072/ImACCESS/WW_DATASETs/HISTORY_X4
 
 if [[ $# -ne 1 ]]; then
 		echo "Usage: sbatch $0 <H4_DIR>" >&2
