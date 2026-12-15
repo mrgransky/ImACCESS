@@ -29,7 +29,7 @@ Outputs inside `--out_dir`:
 
 Usage (Roihu):
 	# Remove old pack cleanly
-	rm -rfv /scratch/project_2004072/ImACCESS/WW_DATASETs/HISTORY_X4/leak_free/expert_audit
+	rm -rf /scratch/project_2004072/ImACCESS/WW_DATASETs/HISTORY_X4/leak_free/expert_audit
 
 	# Build/Rebuild fresh 200-image pack (identical deterministic sample with --seed 42)
 	python expert_audit_sampler.py \
