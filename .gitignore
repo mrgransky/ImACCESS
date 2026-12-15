@@ -20,7 +20,6 @@
 *.tar.xz
 *.tar.bz2
 *.tgz
-*.html
 *.tflite
 *.ipynb
 *.jsonl

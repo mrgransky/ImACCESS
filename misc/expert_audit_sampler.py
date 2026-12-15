@@ -27,13 +27,13 @@ Outputs inside `--out_dir`:
 
 Usage (Roihu):
 	# Remove old pack cleanly
-	rm -rfv /scratch/project_2004072/ImACCESS/WW_DATASETs/HISTORY_X4/leak_free/expert_audit_pack
+	rm -rfv /scratch/project_2004072/ImACCESS/WW_DATASETs/HISTORY_X4/leak_free/expert_audit
 
 	# Build/Rebuild fresh 200-image pack (identical deterministic sample with --seed 42)
 	python expert_audit_sampler.py \
 		--csv_file  /scratch/project_2004072/ImACCESS/WW_DATASETs/HISTORY_X4/leak_free/metadata_multi_label_multimodal_test.csv \
 		--train_csv /scratch/project_2004072/ImACCESS/WW_DATASETs/HISTORY_X4/leak_free/metadata_multi_label_multimodal_train.csv \
-		--out_dir   /scratch/project_2004072/ImACCESS/WW_DATASETs/HISTORY_X4/leak_free/expert_audit_pack \
+		--out_dir   /scratch/project_2004072/ImACCESS/WW_DATASETs/HISTORY_X4/leak_free/expert_audit \
 		--n_samples 200 \
 		--seed 42	
 """
@@ -44,12 +44,11 @@ import json
 import math
 import os
 import re
-from collections import Counter
-from typing import Any, Dict, List, Tuple
-
 import numpy as np
 import pandas as pd
 from PIL import Image, ImageFile
+from collections import Counter
+from typing import Any, Dict, List, Tuple
 
 ImageFile.LOAD_TRUNCATED_IMAGES = True
 
