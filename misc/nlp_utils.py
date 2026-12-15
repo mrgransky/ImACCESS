@@ -2988,6 +2988,7 @@ def basic_clean(txt: str):
 
 	# Step 2: Remove known junk/phrase patterns
 	junk_phrases = [
+		r'Photographer: Underwood and Underwood.',
 		r'The date and location of the shooting are unknown',
 		r'blegen library archives',
 		r'view from upstream side of ',
@@ -3010,6 +3011,7 @@ def basic_clean(txt: str):
 		r"\s+All+\s+are+\s+unidentified",
 		r"general+\s+view+\s+\w+\s+",
 		r'here is a view of ',
+		r'12x18 Metal album with letters CGR.',
 		r"This item includes\s\w+\s\w+\sof\s",
 		r'This item is a photo depicting ',
 		r'Source:\s\d+\sPalm Beach city directory',
@@ -3024,6 +3026,8 @@ def basic_clean(txt: str):
 		r"View of bottom, showing ",
 		r"Steinheimer note",
 		r'World travel.',
+		r'Photo by Pvt Urbanavicius',
+		r'12x18 Metal Album.',
 		r'Original extended caption: ',
 		r'Original caption on envelope: ',
 		r"In the photo, ",

@@ -25,6 +25,8 @@
 	.img-wrap img { max-width: 100%; max-height: 68vh; border-radius: 4px; object-fit: contain; }
 	.meta { margin-top: 12px; font-size: 13px; line-height: 1.5; color: #cbd5e1; }
 	.meta b { color: var(--text); }
+	.meta a { color: var(--accent); text-decoration: none; font-size: 12px; }
+	.meta a:hover { text-decoration: underline; }
 	.badge { display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 11px; font-weight: 700; background: #334155; color: #e2e8f0; margin-right: 6px; }
 	.badge.tail { background: #7c2d12; color: #fed7aa; }
 	.badge.body { background: #713f12; color: #fef08a; }
@@ -234,10 +236,11 @@ function render() {
 	const s = SAMPLES[idx];
 	const st = getItemState(s.sample_id);
 	document.getElementById("sampleImg").src = s.rel_image_path;
+	const docLink = s.doc_url ? ` <a href="${escapeHtml(s.doc_url)}" target="_blank" rel="noopener noreferrer">[Source Record &nearr;]</a>` : "";
 	document.getElementById("metaBox").innerHTML = `
 		<div style="margin-bottom:8px;">
-			<span class="badge">${s.archive_short}</span>
-			<span class="badge">${s.sample_id}</span>
+			<span class="badge">${escapeHtml(s.archive_short)}</span>
+			<span class="badge">${escapeHtml(s.sample_id)}</span>${docLink}
 		</div>
 		<div><b>Title:</b> ${escapeHtml(s.title || "(none)")}</div>
 		<div style="margin-top:6px;"><b>Description:</b> ${escapeHtml(s.description || "(none)")}</div>
