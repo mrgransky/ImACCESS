@@ -518,6 +518,15 @@ function exportCSV() {
 	downloadFile(rows.map(r => r.join(",")).join("\n"), `audit_${aid}.csv`, "text/csv");
 }
 
+document.addEventListener("keydown", e => {
+	if (e.metaKey || e.ctrlKey || e.altKey) return;
+	const el = document.activeElement;
+	const tag = (el && el.tagName) || "";
+	if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || (el && el.isContentEditable)) return;
+	if (e.key === "ArrowLeft") prevItem();
+	if (e.key === "ArrowRight") nextItem();
+});
+
 window.addEventListener("DOMContentLoaded", () => {
 	document.getElementById("annotatorId").value = state.annotator_id || "";
 	document.getElementById("annotatorId").addEventListener("input", persist);
