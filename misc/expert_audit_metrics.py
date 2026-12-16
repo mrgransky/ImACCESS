@@ -19,7 +19,7 @@ Computes and prints comprehensive debugging diagnostics:
 	6. Residual Error Taxonomy counts, percentages, concrete examples, & LaTeX table
 
 Usage:
-	python expert_audit_metrics.py --annotations /home/farid/datasets/WW_DATASETs/annotation_audit/expert_audit_arena/audit_AI_Reviewer_01.json
+	python expert_audit_metrics.py --annotations /home/farid/datasets/WW_DATASETs/annotation_audit/expert_audit_arena/audit_Farid.json
 	python expert_audit_metrics.py --annotations expert_audit/audit_farid.json expert_audit/audit_elina.json expert_audit/audit_sanna.json
 	python expert_audit_metrics.py --manifest expert_audit/sample_manifest.json --annotations ~/Downloads/audit_farid.json
 """
@@ -339,7 +339,11 @@ def main():
 	blind_miss_total = 0.0
 	images_without_blind = []
 	missed_concept_examples = Counter()
-	is_blind_protocol = any(proto == "2stage_blind_v2" for _, proto, _ in ann_data)
+	is_blind_protocol = any(
+		str(proto).startswith("2stage_")
+		or any(bool((st.get("blind_matches") or {})) for st in items.values())
+		for _, proto, items in ann_data
+	)
 
 	for sid, recs in by_sample.items():
 		tp = sum(r["consensus_correct"] for r in recs)

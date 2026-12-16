@@ -314,35 +314,37 @@ def get_multi_label_head_torso_tail_samples(
 
 def _parse_checkpoint_strategy(ft_path: str) -> Tuple[str, Dict]:
 	fname = os.path.basename(ft_path)
+	# Strip optional leading CLIP architecture prefix (e.g. "ViT-L-14-336px_", "ViT-B-32_", "RN50_")
+	stem = re.sub(r'^(?:ViT-[A-Za-z0-9-]+|RN[A-Za-z0-9-]+)_', '', fname)
 	
 	# Order matters — more specific patterns before general ones
-	if fname.startswith("zero_shot"):
+	if stem.startswith("zero_shot"):
 		strategy = "zero_shot"
-	elif fname.startswith("lora_plus"):
+	elif stem.startswith("lora_plus"):
 		strategy = "lora_plus"
-	elif fname.startswith("rslora"):
+	elif stem.startswith("rslora"):
 		strategy = "rslora"
-	elif fname.startswith("lora"):
+	elif stem.startswith("lora"):
 		strategy = "lora"
-	elif fname.startswith("dora"):
+	elif stem.startswith("dora"):
 		strategy = "dora"
-	elif fname.startswith("vera"):
+	elif stem.startswith("vera"):
 		strategy = "vera"
-	elif fname.startswith("ia3"):
+	elif stem.startswith("ia3"):
 		strategy = "ia3"
-	elif fname.startswith("clip_adapter_vt"):
+	elif stem.startswith("clip_adapter_vt"):
 		strategy = "clip_adapter_vt"
-	elif fname.startswith("clip_adapter_t"):
+	elif stem.startswith("clip_adapter_t"):
 		strategy = "clip_adapter_t"
-	elif fname.startswith("clip_adapter_v"):
+	elif stem.startswith("clip_adapter_v"):
 		strategy = "clip_adapter_v"
-	elif fname.startswith("tip_adapter_f"):
+	elif stem.startswith("tip_adapter_f"):
 		strategy = "tip_adapter_f"
-	elif fname.startswith("tip_adapter"):
+	elif stem.startswith("tip_adapter"):
 		strategy = "tip_adapter"
-	elif fname.startswith("probe"):
+	elif stem.startswith("probe"):
 		strategy = "probe"
-	elif fname.startswith("full"):
+	elif stem.startswith("full"):
 		strategy = "full"
 	else:
 		strategy = "unknown"
@@ -701,17 +703,25 @@ def get_top_k_strategies(
 
 	direction = mode.lower()   # "i2t" or "t2i"
 	scores = {}
-	print(f"\n>> Ranking {len(all_results)} strategies — {direction.upper()} {distribution} {metric_key}@{k_value}")
+	used_k = str(k_value)
+	# Pick nearest available K if exact k_value (e.g. 3) is absent from saved metrics (e.g. {1,5,10,20})
+	sample_m = next(iter(all_results.values()), {})
+	avail_ks = list(sample_m.get(direction, {}).get(distribution, {}).get(metric_key, {}).keys())
+	if avail_ks and used_k not in avail_ks:
+		used_k = "10" if "10" in avail_ks else min(avail_ks, key=lambda x: abs(int(x) - int(k_value)))
+		print(f"  [INFO] k={k_value} not in saved keys {avail_ks}; ranking by k={used_k} instead.")
+
+	print(f"\n>> Ranking {len(all_results)} strategies — {direction.upper()} {distribution} {metric_key}@{used_k}")
 	for strategy, metrics in all_results.items():
 		try:
-			scores[strategy] = metrics[direction][distribution][metric_key][str(k_value)]
+			scores[strategy] = metrics[direction][distribution][metric_key][used_k]
 		except KeyError:
 			scores[strategy] = -1.0
 	
 	sorted_strategies = sorted(scores, key=scores.get, reverse=True)[:top_k]
 	print(f"\nTop-{len(sorted_strategies)} ({direction.upper()} {distribution}):")
 	for i, s in enumerate(sorted_strategies):
-		print(f"  {i+1}. {s:<20} ({metric_key}@{k_value}: {scores[s]:.4f})")
+		print(f"  {i+1}. {s:<20} ({metric_key}@{used_k}: {scores[s]:.4f})")
 	print("-" * 60)
 
 	if pth_dir is None and results_json_path:
@@ -922,6 +932,7 @@ def _load_models(
 	dataset_directory: str,
 	validation_loader: torch.utils.data.DataLoader,
 	class_names: List[str],
+	column: str = "multimodal_canonical_labels",
 	verbose: bool = False,
 ):
 	fine_tuned_models = {}
@@ -1067,31 +1078,30 @@ def _load_models(
 			W     = torch.nn.functional.normalize(W_raw, dim=-1)
 			C, D  = W.shape
 			
-			# Reconstruct canonical class names from training metadata
-			full_meta_path  = os.path.join(
-				os.path.dirname(os.path.dirname(checkpoint_path)),
-				"metadata_multi_label_multimodal.csv"   # full dataset
+			# Reconstruct canonical class names from dataset metadata
+			full_meta_path = os.path.join(
+				dataset_directory,
+				"metadata_multi_label_multimodal.csv",
 			)
-			
 			train_meta_path = os.path.join(
-				os.path.dirname(os.path.dirname(checkpoint_path)),
-				"metadata_multi_label_multimodal_train.csv"
+				dataset_directory,
+				"metadata_multi_label_multimodal_train.csv",
 			)
 
 			canonical_vocab = set()
 			for _, row in pd.read_csv(full_meta_path, on_bad_lines='skip', low_memory=False).iterrows():
 					try:
-							canonical_vocab.update(ast.literal_eval(row['multimodal_canonical_labels']))
+							canonical_vocab.update(ast.literal_eval(row[column]))
 					except Exception:
 							continue
 			probe_class_names = sorted(canonical_vocab)[:C]
-			print(f"  [probe] Reconstructed {len(probe_class_names)} canonical class names from full dataset metadata")
+			print(f"  [probe] Reconstructed {len(probe_class_names)} canonical class names from {full_meta_path} ({column})")
 
 			# Training frequencies from train split only
 			all_train_labels = []
 			for _, row in pd.read_csv(train_meta_path, on_bad_lines='skip', low_memory=False).iterrows():
 					try:
-							all_train_labels.extend(ast.literal_eval(row['multimodal_canonical_labels']))
+							all_train_labels.extend(ast.literal_eval(row[column]))
 					except Exception:
 							continue
 			probe_train_freq = pd.Series(all_train_labels).value_counts()
@@ -1187,7 +1197,7 @@ def _load_models(
 					all_train_labels = []
 					for _, row in train_metadata.iterrows():
 							try:
-									labels = sorted(ast.literal_eval(row['multimodal_canonical_labels']))
+									labels = sorted(ast.literal_eval(row[column]))
 									all_train_labels.extend(labels)
 							except Exception:
 									continue
@@ -1527,6 +1537,7 @@ def run_inference(
 			dataset_directory=dataset_dir,
 			validation_loader=eval_loader,
 			class_names=class_names,
+			column=column,
 			verbose=verbose,
 		)
 		
