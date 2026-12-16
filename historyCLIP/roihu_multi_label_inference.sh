@@ -11,18 +11,11 @@
 #SBATCH --mem=128G
 #SBATCH --partition=gpumedium
 #SBATCH --gres=gpu:gh200:1
-#SBATCH --time=0-02:00:00
+#SBATCH --time=0-06:00:00
 #SBATCH --array=0-2
 
-# Usage examples:
-#   # Default: multimodal_canonical_labels (col 2), seed 42, held-out test, fresh inference/ dir
-#   sbatch roihu_multi_label_inference.sh
-#
-#   # All 3 label columns (0=llm, 1=vlm, 2=multimodal):
-#   sbatch --array=0-2 roihu_multi_label_inference.sh
-#
-#   # Keep existing inference/ files instead of wiping first:
-#   CLEAN_INFERENCE_DIR=0 sbatch roihu_multi_label_inference.sh
+# how to run:
+# $ sbatch roihu_multi_label_inference.sh
 
 set -euo pipefail
 
