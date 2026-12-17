@@ -231,7 +231,7 @@ def main():
 			extra_module.register_buffer("cache_vals", cache_vals)
 			extra_module.alpha = nn.Parameter(torch.tensor(1.0, device=device))
 			extra_module.beta = nn.Parameter(torch.tensor(5.5, device=device))
-			extra_module.logit_bias = nn.Parameter(torch.zeros(args.num_classes, device=device))
+			extra_module.logit_bias = nn.Parameter(torch.tensor(0.0, device=device))
 		else:
 			rk = args.vera_rank if st == "vera" else args.lora_rank
 			m = get_injected_peft_clip(

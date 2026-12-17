@@ -458,6 +458,14 @@ def get_multimodal_annotation(
 			)
 			print("="*100)
 
+		######################################################################
+		#TODO: [FUTURE_WORK] human expert eval
+		# one script with two args: sampler/metric(or eval)
+		# sampler: generate N samples for experts to annotate,
+		#       how to obtain N samples is an interesting point to find out!
+		# metric (or eval): we evaluate the quality of the machine-generated labels
+		######################################################################
+
 		train_df, val_df = get_multi_label_stratified_split(
 			df=df,
 			val_split_pct=0.35,

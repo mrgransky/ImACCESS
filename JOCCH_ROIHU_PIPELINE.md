@@ -203,7 +203,7 @@ cat "$H4_LF/outputs/efficiency_benchmark.json"
 
 ### Stage G — E1 Two-Stage Blind Expert Audit *(~30s on Roihu + local browser annotation)*
 
-#### 1) Build the deterministic 200-image stratified Test audit pack on Roihu:
+#### 1) Build the deterministic 200-image stratified Test audit pack on Roihu
 
 ```bash
 cd "$REPO/misc"
@@ -215,7 +215,7 @@ python3 expert_audit_sampler.py \
   --seed 42
 ```
 
-#### 2) Download to local workstation, annotate in browser, and score (`Table 3`):
+#### 2) Download to local workstation, annotate in browser, and score (`Table 3`)
 
 Run these commands on your **local machine** (not Roihu):
 
@@ -239,70 +239,14 @@ python3 expert_audit_metrics.py \
 
 #### H-1) Figure 2 — Dataset Characteristics (Radar Chart + Lorenz Curve, `Gini = 0.768`) *(~15s on Roihu login node)*
 
+*(Now also generated automatically at the end of Stage B `roihu_leak_free_prep.sh`. To regenerate standalone anytime without re-running Stage B:)*
+
 ```bash
 cd "$REPO/misc"
-python3 - <<'EOF'
-import ast, os
-from collections import Counter
-import numpy as np
-import pandas as pd
-import scipy.stats
-import visualize as viz
-
-H4_LF = "/scratch/project_2004072/ImACCESS/WW_DATASETs/HISTORY_X4/leak_free"
-out_dir = os.path.join(H4_LF, "outputs", "viz")
-os.makedirs(out_dir, exist_ok=True)
-
-col = "multimodal_canonical_labels"
-df = pd.read_csv(os.path.join(H4_LF, "metadata_multi_label_multimodal.csv"), low_memory=False)
-parsed = [ast.literal_eval(x) if isinstance(x, str) else list(x) for x in df[col]]
-all_labels = [lbl for row in parsed for lbl in row]
-counts = Counter(all_labels)
-freq_values = np.array(sorted(counts.values(), reverse=True), dtype=float)
-sorted_counts = np.sort(freq_values)
-n = len(sorted_counts)
-
-probs = freq_values / freq_values.sum()
-H = float(scipy.stats.entropy(probs, base=2))
-H_norm = H / np.log2(n)
-gini = float((2 * np.sum(np.arange(1, n + 1) * sorted_counts)) / (n * np.sum(sorted_counts)) - (n + 1) / n)
-eff_labels = float(2 ** H)
-card = np.array([len(row) for row in parsed], dtype=float)
-ranks = np.arange(1, n + 1)
-alpha = float(-np.polyfit(np.log(ranks), np.log(freq_values), 1)[0])
-
-summary = {
-    "Dataset Name": "HISTORY_X4",
-    "Total Samples": len(df),
-    "Unique Labels": n,
-    "Unique Label Combinations": len({tuple(sorted(r)) for r in parsed}),
-    "Mean Label Cardinality": float(card.mean()),
-    "Median Label Cardinality": float(np.median(card)),
-    "Max Label Cardinality": int(card.max()),
-    "Shannon Entropy": H,
-    "Normalized Entropy": H_norm,
-    "Gini Coefficient": gini,
-    "Imbalance Ratio": float(freq_values.max() / freq_values.min()),
-    "Power Law Exponent (α)": alpha,
-    "Effective # of Labels": eff_labels,
-    "freqs": freq_values,
-}
-
-viz.plot_comparative_lorenz_curve(
-    sorted_counts=sorted_counts,
-    gini=gini,
-    dataset_name="HISTORY_X4",
-    label_column=col,
-    output_dir=out_dir,
-    dpi=300,
-)
-viz.plot_comparative_radar_chart(
-    summary_stats_dict=summary,
-    label_col=col,
-    output_dir=out_dir,
-)
-print(f"[SAVED] Gini={gini:.4f}, K={n}, N={len(df)} -> {out_dir}")
-EOF
+python3 leak_free_split_and_canonicalize.py \
+  --csv_file "$H4_RAW/metadata_multi_label.csv" \
+  --out_dir  "$H4_LF" \
+  --viz_only
 ```
 
 #### H-2) Figures 3 & 4 — 3-Seed Held-Out Test Quantitative Curves + Qualitative Tail Retrieval *(1× GH200, ~15–25 min)*
@@ -359,7 +303,7 @@ pdflatex -interaction=nonstopmode title_page.tex
 ## 3. Paper Artifact → Script & Source File Map
 
 | Paper Element | Generating Stage / Script | Exact Source File(s) in `$H4_LF` |
-|---|---|---|
+| --- | --- | --- |
 | **Table 1** (Archives) & **Table 2** (Label Sources) | Stage B (`misc/roihu_leak_free_prep.sh`) | `outputs/leak_free_pipeline_audit.json`, `metadata_multi_label_multimodal*.csv` |
 | **Table 3** (E1 Expert Audit) | Stage G (`misc/expert_audit_sampler.py` + `expert_audit_metrics.py`) | `expert_audit/` → local `expert_audit_results_x_200_samples.json` |
 | **Table 4** (E2/E3 Leakage Audit) | Stage B (`misc/roihu_leak_free_prep.sh`) | `outputs/leak_free_pipeline_audit.json` |
@@ -368,6 +312,6 @@ pdflatex -interaction=nonstopmode title_page.tex
 | **Table 7** (R2-2 Efficiency & Latency) | Stage F (`historyCLIP/roihu_benchmark_efficiency.sh`) | `outputs/efficiency_benchmark.json` + `seed_*_test_performance.json` |
 | **Table 8** (Main 11-Strategy Benchmark) | Stage D (`historyCLIP/roihu_finetuner.sh` + `misc/aggregate_metrics.py`) | `outputs/seed_{1,2,42}_test_performance.json` |
 | **Fig. 1** (Method Overview) | Hand-crafted diagram | `plots/general/method_overview.pdf` |
-| **Fig. 2** (Radar Chart + Lorenz Curve) | Stage H-1 (inline EDA script on `$H4_LF`) | `outputs/viz/multimodal_canonical_labels_{comparative_radar_chart,diversity_metrics}.png` |
+| **Fig. 2** (Radar Chart + Lorenz Curve) | Stage B / H-1 (`misc/leak_free_split_and_canonicalize.py --viz_only`) | `outputs/viz/multimodal_canonical_labels_{comparative_radar_chart,diversity_metrics}.png` |
 | **Fig. 3** (3-Seed `mAP@K` Curves) | Stage H-2 (`historyCLIP/roihu_multi_label_inference.sh`) | `outputs/multimodal_canonical_labels/seed_42/inference/quantitative_*_map.{png,pdf}` |
 | **Fig. 4** (Qualitative Tail Retrieval) | Stage H-2 (`historyCLIP/roihu_multi_label_inference.sh`) | `outputs/multimodal_canonical_labels/seed_42/inference/qualitative_{t2i,i2t}_tail.png` |

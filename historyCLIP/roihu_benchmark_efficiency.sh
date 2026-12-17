@@ -5,11 +5,11 @@
 #SBATCH --output=/scratch/project_2004072/ImACCESS/trash/logs/%x.out
 #SBATCH --nodes=1
 #SBATCH --ntasks=1
-#SBATCH --cpus-per-task=8
+#SBATCH --cpus-per-task=2
 #SBATCH --mem=64G
-#SBATCH --partition=gpumedium
+#SBATCH --partition=gputest
 #SBATCH --gres=gpu:gh200:1
-#SBATCH --time=0-00:45:00
+#SBATCH --time=0-00:15:00
 
 set -euo pipefail
 
@@ -18,11 +18,11 @@ OUT_JSON="${H4_DIR}/outputs/efficiency_benchmark.json"
 
 python -u benchmark_efficiency.py \
 	--architecture "ViT-L/14@336px" \
-	--num_classes 5710 \
+	--num_classes 5476 \
 	--train_bs 16 \
 	--infer_bs 64 \
 	--lora_rank 64 \
 	--vera_rank 256 \
 	--bottleneck_dim 256 \
-	--support_cache_size 16384 \
+	--support_cache_size 26815 \
 	--out_json "$OUT_JSON"

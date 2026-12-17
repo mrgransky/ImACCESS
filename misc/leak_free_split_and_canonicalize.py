@@ -809,7 +809,6 @@ def build_leakage_control_groups(
 
 	return group_ids, audit
 
-
 def group_aware_multilabel_stratified_split(
 	df: pd.DataFrame,
 	group_ids: np.ndarray,
@@ -1318,6 +1317,82 @@ def compute_train_rgb_stats(
 		print(f"[E2:RGB] Train-only RGB stats (n={len(means):,}): mean={mean_l}, std={std_l}")
 	return mean_l, std_l
 
+def generate_dataset_characteristic_plots(
+	df: pd.DataFrame,
+	outputs_dir: str,
+	dataset_name: str = "HISTORY_X4",
+	label_col: str = "multimodal_canonical_labels",
+	dpi: int = 300,
+) -> str:
+	"""
+	Generate Figure 2 dataset characteristic plots (comparative Lorenz curve &
+	comparative 6-axis radar chart) directly from the retained leak-free corpus
+	and save into <outputs_dir>/viz/.
+	"""
+	import scipy.stats
+	import visualize as viz
+
+	viz_dir = os.path.join(outputs_dir, "viz")
+	os.makedirs(viz_dir, exist_ok=True)
+
+	parsed = [parse_label_list(x) for x in df[label_col].tolist()]
+	all_labels = [lbl for row in parsed for lbl in row]
+	counts = Counter(all_labels)
+	if not counts:
+		print(f"[VIZ] WARNING: No labels found in '{label_col}'; skipping dataset characteristic plots.")
+		return viz_dir
+
+	freq_values = np.array(sorted(counts.values(), reverse=True), dtype=float)
+	sorted_counts = np.sort(freq_values)
+	n = len(sorted_counts)
+
+	probs = freq_values / freq_values.sum()
+	shannon_h = float(scipy.stats.entropy(probs, base=2))
+	h_norm = shannon_h / math.log2(max(n, 2))
+	gini = float(
+		(2.0 * np.sum(np.arange(1, n + 1, dtype=float) * sorted_counts))
+		/ (n * np.sum(sorted_counts))
+		- (n + 1.0) / n
+	)
+	eff_labels = float(2.0 ** shannon_h)
+	card = np.array([len(row) for row in parsed], dtype=float)
+	ranks = np.arange(1, n + 1, dtype=float)
+	alpha = float(-np.polyfit(np.log(ranks), np.log(freq_values), 1)[0]) if n > 1 else 0.0
+
+	summary = {
+		"Dataset Name": dataset_name,
+		"Total Samples": len(df),
+		"Unique Labels": n,
+		"Unique Label Combinations": len({tuple(sorted(set(r))) for r in parsed if r}),
+		"Mean Label Cardinality": float(card.mean()),
+		"Median Label Cardinality": float(np.median(card)),
+		"Max Label Cardinality": int(card.max()),
+		"Shannon Entropy": shannon_h,
+		"Normalized Entropy": h_norm,
+		"Gini Coefficient": gini,
+		"Imbalance Ratio": float(freq_values.max() / max(freq_values.min(), 1.0)),
+		"Power Law Exponent (α)": alpha,
+		"Effective # of Labels": eff_labels,
+		"freqs": freq_values,
+	}
+
+	viz.plot_comparative_lorenz_curve(
+		sorted_counts=sorted_counts,
+		gini=gini,
+		dataset_name=dataset_name,
+		label_column=label_col,
+		output_dir=viz_dir,
+		dpi=dpi,
+	)
+	viz.plot_comparative_radar_chart(
+		summary_stats_dict=summary,
+		label_col=label_col,
+		output_dir=viz_dir,
+	)
+	print(f"[VIZ] Saved dataset characteristic plots (Gini={gini:.4f}, K={n:,}, N={len(df):,}) -> {viz_dir}")
+	return viz_dir
+
+
 def main():
 	parser = argparse.ArgumentParser(
 		description="Leak-Free E3 Group-Aware Train/Val/Test Split + E2 Train-Only Canonicalization"
@@ -1347,6 +1422,7 @@ def main():
 	parser.add_argument("--seed", type=int, default=42)
 	parser.add_argument("--skip_clip_dups", action="store_true", help="Debug flag: skip CLIP visual near-duplicate scan")
 	parser.add_argument("--skip_image_hashes", action="store_true", help="Debug flag: skip SHA-256/dHash scan")
+	parser.add_argument("--viz_only", action="store_true", help="CPU-fast mode: only regenerate Fig. 2 radar & Lorenz plots from existing <out_dir>/metadata_multi_label_multimodal.csv")
 	parser.add_argument("--verbose", "-v", action="store_true")
 	args = parser.parse_args()
 
@@ -1358,6 +1434,20 @@ def main():
 	out_dir = args.out_dir or os.path.join(dataset_dir, "leak_free")
 	outputs_dir = os.path.join(out_dir, "outputs")
 	os.makedirs(outputs_dir, exist_ok=True)
+
+	if args.viz_only:
+		base_csv = os.path.join(out_dir, "metadata_multi_label_multimodal.csv")
+		if not os.path.exists(base_csv):
+			raise FileNotFoundError(f"--viz_only requires existing leak-free CSV: {base_csv}")
+		df_retained = pd.read_csv(base_csv, low_memory=False)
+		generate_dataset_characteristic_plots(
+			df=df_retained,
+			outputs_dir=outputs_dir,
+			dataset_name=os.path.basename(dataset_dir) or "HISTORY_X4",
+			label_col="multimodal_canonical_labels",
+			dpi=300,
+		)
+		return
 
 	# -------------------------------------------------------------------------
 	# STAGE 1: Load Provenance Metadata + Cached Per-Sample LLM/VLM Extractions
@@ -1633,6 +1723,18 @@ def main():
 	audit_path = os.path.join(outputs_dir, "leak_free_pipeline_audit.json")
 	with open(audit_path, "w") as f:
 		json.dump(full_audit, f, indent=2, ensure_ascii=False)
+
+	# Automatically generate Fig. 2 (comparative radar chart + Lorenz curve) in outputs/viz/
+	try:
+		generate_dataset_characteristic_plots(
+			df=combined_retained_df,
+			outputs_dir=outputs_dir,
+			dataset_name=os.path.basename(dataset_dir) or "HISTORY_X4",
+			label_col="multimodal_canonical_labels",
+			dpi=300,
+		)
+	except Exception as e:
+		print(f"[VIZ] WARNING: Failed to generate dataset characteristic plots: {e}")
 
 	print("\n" + "=" * 88)
 	print("[TABLE 1 & SECTION 3.3 READY STATS]")
