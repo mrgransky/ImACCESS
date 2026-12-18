@@ -14,6 +14,8 @@
 # 			(mAP and Recall at k = 1, 5, 10 for i2t and t2i).
 # """
 
+import argparse
+import ast
 import json
 import sys
 import os
@@ -660,12 +662,221 @@ def print_table6_shared_aggregation(
 
 		print(f"\n[OK] All 18 Table 6 values are present for all {expected_n_seeds} seeds.")
 
-def main():
-	if len(sys.argv) != 4:
-		print("Usage: python aggregate_metrics.py seed1.json seed2.json seed3.json")
-		sys.exit(1)
+def inspect_shared_modality_ablation(
+		json_paths: List[str],
+		metric: str = "mAP",
+		k: str = "10",
+		test_csv: Optional[str] = None,
+		shared_spec_json: Optional[str] = None,
+		print_latex: bool = True,
+) -> None:
+		"""
+		Diagnostic audit for the cross-modality shared-vocabulary ablation
+		(Table `tab:modality_ablation` in the paper).
 
-	file_paths = sys.argv[1:4]
+		Reports:
+			1. Per-seed values [s1, s2, ...] alongside mean ± sample std for all
+				 11 strategies across LLM-Only, VLM-Only, and Multimodal (shared/overall).
+			2. Shared-vocabulary Head vs. Rare tier breakdown (I2T / T2I).
+			3. Test-set ground-truth label density on the shared `intersection_labels`
+				 (auto-resolved from `outputs/shared_vocab_tier_spec.json` and
+				 `../metadata_multi_label_multimodal_test.csv` unless explicitly passed),
+				 quantifying why Multimodal's extra caption-derived positives lower
+				 shared-vocab I2T relative to purely pixel-grounded VLM-Only labels.
+			4. LaTeX-ready rows for `tab:modality_ablation` with exact 3-decimal
+				 rounding and automatic bolding of best (including tied) streams.
+		"""
+		cols = [
+				"llm_canonical_labels",
+				"vlm_canonical_labels",
+				"multimodal_canonical_labels",
+		]
+		ordered_strats = [
+				"zero_shot", "probe", "full", "clip_adapter_v", "tip_adapter_f",
+				"lora", "lora_plus", "rslora", "dora", "vera", "ia3",
+		]
+		latex_strats = [
+				("Zero-Shot CLIP", "zero_shot"),
+				("Linear Probe$^\\dagger$", "probe"),
+				("Full Fine-Tuning", "full"),
+				("Tip-Adapter-F", "tip_adapter_f"),
+				("LoRA ($r=64$)", "lora"),
+				("LoRA+ ($r=64$)", "lora_plus"),
+				("rsLoRA ($r=64$)", "rslora"),
+				("DoRA ($r=64$)", "dora"),
+		]
+
+		loaded = []
+		for p in json_paths:
+				with open(p, "r", encoding="utf-8") as fh:
+						loaded.append((os.path.basename(p), json.load(fh)))
+
+		def _get_stats(col: str, st: str, dr: str, tier: str):
+				vals = []
+				for _, data in loaded:
+						v = (
+								data.get(col, {})
+								.get(st, {})
+								.get("shared", {})
+								.get(dr, {})
+								.get(tier, {})
+								.get(metric, {})
+								.get(str(k))
+						)
+						if v is not None:
+								vals.append(float(v))
+				if not vals:
+						return None, None, []
+				mean = statistics.mean(vals)
+				sd = statistics.stdev(vals) if len(vals) > 1 else 0.0
+				return mean, sd, vals
+
+		seed_tags = ", ".join(name for name, _ in loaded)
+		print(f"\n=== 1) SHARED-VOCAB MODALITY ABLATION AUDIT ({metric}@{k}; files: {seed_tags}) ===")
+		for dr in ("i2t", "t2i"):
+				print(f"\n--- Direction: {dr.upper()} (shared / overall) ---")
+				print(f"{'Strategy':<15} | {'LLM-Only':<34} | {'VLM-Only':<34} | {'Multimodal':<34}")
+				print("-" * 126)
+				for st in ordered_strats:
+						cells = []
+						for col in cols:
+								m, sd, vals = _get_stats(col, st, dr, "overall")
+								if m is None:
+										cells.append(f"{'MISSING':<34}")
+								else:
+										vstr = ",".join(f"{v:.3f}" for v in vals)
+										cells.append(f"{m:.3f}±{sd:.3f} [{vstr}]".ljust(34))
+						print(f"{st:<15} | " + " | ".join(cells))
+
+		print(f"\n=== 2) SHARED-VOCAB HEAD vs RARE BREAKDOWN ({metric}@{k} mean, I2T / T2I) ===")
+		for tier in ("head", "rare"):
+				print(f"\n--- Tier: {tier.upper()} (I2T / T2I) ---")
+				print(f"{'Strategy':<15} | {'LLM-Only':>15} | {'VLM-Only':>15} | {'Multimodal':>15}")
+				for _, st in latex_strats:
+						cells = []
+						for col in cols:
+								mi, _, _ = _get_stats(col, st, "i2t", tier)
+								mt, _, _ = _get_stats(col, st, "t2i", tier)
+								if mi is None or mt is None:
+										cells.append("MISSING".rjust(15))
+								else:
+										cells.append(f"{mi:.3f} / {mt:.3f}".rjust(15))
+						print(f"{st:<15} | " + " | ".join(cells))
+
+		# Auto-resolve shared_vocab_tier_spec.json and test CSV relative to first seed JSON
+		first_dir = os.path.dirname(os.path.abspath(json_paths[0]))
+		spec_path = shared_spec_json or os.path.join(first_dir, "shared_vocab_tier_spec.json")
+		csv_path = test_csv or os.path.join(
+				os.path.dirname(first_dir), "metadata_multi_label_multimodal_test.csv"
+		)
+
+		print("\n=== 3) SHARED-VOCAB TEST GROUND-TRUTH DENSITY DIAGNOSTIC ===")
+		if os.path.exists(spec_path) and os.path.exists(csv_path):
+				try:
+						import pandas as pd  # optional dependency for CSV density diagnostic
+
+						with open(spec_path, "r", encoding="utf-8") as sf:
+								spec = json.load(sf)
+						shared_set = set(spec["intersection_labels"])
+						df = pd.read_csv(csv_path, usecols=cols, low_memory=False)
+						print(f"Shared vocab size: {len(shared_set)} | Test rows: {len(df):,}")
+						print(f"  ├─ Spec : {spec_path}")
+						print(f"  └─ CSV  : {csv_path}")
+
+						parsed = {}
+						for col in cols:
+								rows = [
+										set(ast.literal_eval(x)) & shared_set if isinstance(x, str) else set()
+										for x in df[col]
+								]
+								parsed[col] = rows
+								non_empty = [len(r) for r in rows if r]
+								avg_pos = (sum(non_empty) / len(non_empty)) if non_empty else 0.0
+								print(
+										f"  {col:<28}: active_imgs={len(non_empty):6,} "
+										f"({100.0 * len(non_empty) / len(df):5.1f}%) | "
+										f"total_pos={sum(non_empty):7,} | avg_pos/active_img={avg_pos:.2f}"
+								)
+
+						vlm_rows = parsed["vlm_canonical_labels"]
+						mm_rows = parsed["multimodal_canonical_labels"]
+						mm_tot = sum(len(r) for r in mm_rows)
+						extra_in_mm = sum(len(m - v) for m, v in zip(mm_rows, vlm_rows))
+						missing_from_mm = sum(len(v - m) for m, v in zip(mm_rows, vlm_rows))
+						pct_extra = (100.0 * extra_in_mm / mm_tot) if mm_tot else 0.0
+						print(
+								f"  Multimodal vs VLM on {len(shared_set)} shared: "
+								f"+{extra_in_mm:,} extra positives ({pct_extra:.1f}% of MM shared positives), "
+								f"-{missing_from_mm:,} VLM-only strings remapped/absent in MM"
+						)
+				except Exception as exc:
+						print(f"  [SKIP] Ground-truth density check failed: {exc}")
+		else:
+				print(
+						"  [SKIP] Spec or test CSV not found "
+						f"(spec={os.path.exists(spec_path)}, csv={os.path.exists(csv_path)}). "
+						"Pass --shared_spec and --test_csv to enable."
+				)
+
+		if print_latex:
+				print(f"\n=== 4) LATEX ROWS FOR tab:modality_ablation ({metric}@{k}, shared/overall) ===")
+				for label, st in latex_strats:
+						row_cells = []
+						for dr in ("i2t", "t2i"):
+								triple = [_get_stats(col, st, dr, "overall") for col in cols]
+								rounded = [round(m, 3) if m is not None else -1.0 for m, _, _ in triple]
+								best_val = max(rounded)
+								for (m, sd, _), rval in zip(triple, rounded):
+										if m is None:
+												row_cells.append(r"\texttt{--}")
+										elif rval == best_val:
+												row_cells.append(f"$\\mathbf{{{m:.3f} \\pm {sd:.3f}}}$")
+										else:
+												row_cells.append(f"${m:.3f} \\pm {sd:.3f}$")
+						print(f"{label:<22} & " + " & ".join(row_cells) + r" \\")
+
+
+def main():
+	parser = argparse.ArgumentParser(
+		description="Aggregate multi-seed retrieval metrics and audit cross-modality shared-vocabulary ablations."
+	)
+	parser.add_argument(
+		"seed_jsons",
+		nargs="+",
+		help="Paths to seed_*_performance.json or seed_*_test_performance.json files (typically 3 seeds).",
+	)
+	parser.add_argument(
+		"--inspect_modality",
+		action="store_true",
+		help="Run only the shared-vocabulary cross-modality ablation & ground-truth density diagnostic.",
+	)
+	parser.add_argument("--metric", default="mAP", help="Retrieval metric name (default: mAP).")
+	parser.add_argument("--k", default="10", help="Cutoff depth K (default: 10).")
+	parser.add_argument(
+		"--test_csv",
+		default=None,
+		help="Optional path to metadata_multi_label_multimodal_test.csv for shared-vocab label density audit.",
+	)
+	parser.add_argument(
+		"--shared_spec",
+		default=None,
+		help="Optional path to shared_vocab_tier_spec.json (auto-resolved from seed JSON directory by default).",
+	)
+	args = parser.parse_args()
+
+	file_paths = args.seed_jsons
+
+	if args.inspect_modality:
+		inspect_shared_modality_ablation(
+			json_paths=file_paths,
+			metric=args.metric,
+			k=str(args.k),
+			test_csv=args.test_csv,
+			shared_spec_json=args.shared_spec,
+			print_latex=True,
+		)
+		return
+
 	collection = collect_values(file_paths)
 	results = compute_stats(collection)
 	# Print summary to console
@@ -688,15 +899,15 @@ def main():
 		diagnose_table6_metric_coverage(
 			json_paths=seed_json_paths,
 			strategy=stg,
-			metric="mAP",
-			k="10",
+			metric=args.metric,
+			k=str(args.k),
 		)
 		print("="*100)
 
 	summary_dict, seed_counts, imputed_counts = aggregate_seed_performance(
 			json_paths=seed_json_paths,
 			verbose=True,
-			impute_missing_as_zero=True,   # TEMPORARY — remove once seed 2 dora is regenerated
+			impute_missing_as_zero=False,
 	)
 
 	print_table6_shared_aggregation(
@@ -704,10 +915,19 @@ def main():
 			seed_counts=seed_counts,
 			imputed_counts=imputed_counts,
 			strategy="dora",
-			metric="mAP",
-			k="10",
+			metric=args.metric,
+			k=str(args.k),
 			expected_n_seeds=len(seed_json_paths),
-			allow_incomplete=True,          # TEMPORARY preview mode
+			allow_incomplete=True,
+	)
+
+	inspect_shared_modality_ablation(
+			json_paths=seed_json_paths,
+			metric=args.metric,
+			k=str(args.k),
+			test_csv=args.test_csv,
+			shared_spec_json=args.shared_spec,
+			print_latex=True,
 	)
 
 if __name__ == "__main__":

@@ -163,6 +163,12 @@ python3 aggregate_metrics.py \
   "$H4_LF/outputs/seed_1_test_performance.json" \
   "$H4_LF/outputs/seed_2_test_performance.json" \
   "$H4_LF/outputs/seed_42_test_performance.json"
+
+# Focused cross-modality shared-vocab (K=810) & test label-density audit only:
+python3 aggregate_metrics.py --inspect_modality \
+  "$H4_LF/outputs/seed_1_test_performance.json" \
+  "$H4_LF/outputs/seed_2_test_performance.json" \
+  "$H4_LF/outputs/seed_42_test_performance.json"
 ```
 
 ---
@@ -307,11 +313,12 @@ pdflatex -interaction=nonstopmode title_page.tex
 | **Table 1** (Archives) & **Table 2** (Label Sources) | Stage B (`misc/roihu_leak_free_prep.sh`) | `outputs/leak_free_pipeline_audit.json`, `metadata_multi_label_multimodal*.csv` |
 | **Table 3** (E1 Expert Audit) | Stage G (`misc/expert_audit_sampler.py` + `expert_audit_metrics.py`) | `expert_audit/` → local `expert_audit_results_x_200_samples.json` |
 | **Table 4** (E2/E3 Leakage Audit) | Stage B (`misc/roihu_leak_free_prep.sh`) | `outputs/leak_free_pipeline_audit.json` |
-| **Table 5** (Modality Ablation, Shared `K=810`) | Stage D (`historyCLIP/roihu_finetuner.sh` + `misc/aggregate_metrics.py`) | `outputs/seed_{1,2,42}_test_performance.json` |
-| **Table 6** (R2-1 Rank Sensitivity, 23 runs) | Stage E (`historyCLIP/roihu_rank_ablation.sh` + `misc/summarize_rank_ablation.py`) | `rank_ablation/*/seed_42_test_performance.json` |
-| **Table 7** (R2-2 Efficiency & Latency) | Stage F (`historyCLIP/roihu_benchmark_efficiency.sh`) | `outputs/efficiency_benchmark.json` + `seed_*_test_performance.json` |
-| **Table 8** (Main 11-Strategy Benchmark) | Stage D (`historyCLIP/roihu_finetuner.sh` + `misc/aggregate_metrics.py`) | `outputs/seed_{1,2,42}_test_performance.json` |
+| **Table 5** (Main 11-Strategy Benchmark) | Stage D (`historyCLIP/roihu_finetuner.sh` + `misc/aggregate_metrics.py`) | `outputs/seed_{1,2,42}_test_performance.json` |
+| **Table 6** (Modality Ablation, Shared `K=810`) | Stage D (`historyCLIP/roihu_finetuner.sh` + `misc/aggregate_metrics.py --inspect_modality`) | `outputs/seed_{1,2,42}_test_performance.json` + `outputs/shared_vocab_tier_spec.json` |
+| **Table 7** (R2-1 Rank Sensitivity, 23 runs) | Stage E (`historyCLIP/roihu_rank_ablation.sh` + `misc/summarize_rank_ablation.py`) | `rank_ablation/*/seed_42_test_performance.json` |
+| **Table 8** (R2-2 Efficiency & Latency) | Stage F (`historyCLIP/roihu_benchmark_efficiency.sh`) | `outputs/efficiency_benchmark.json` + `seed_*_test_performance.json` |
 | **Fig. 1** (Method Overview) | Hand-crafted diagram | `plots/general/method_overview.pdf` |
-| **Fig. 2** (Radar Chart + Lorenz Curve) | Stage B / H-1 (`misc/leak_free_split_and_canonicalize.py --viz_only`) | `outputs/viz/multimodal_canonical_labels_{comparative_radar_chart,diversity_metrics}.png` |
-| **Fig. 3** (3-Seed `mAP@K` Curves) | Stage H-2 (`historyCLIP/roihu_multi_label_inference.sh`) | `outputs/multimodal_canonical_labels/seed_42/inference/quantitative_*_map.{png,pdf}` |
-| **Fig. 4** (Qualitative Tail Retrieval) | Stage H-2 (`historyCLIP/roihu_multi_label_inference.sh`) | `outputs/multimodal_canonical_labels/seed_42/inference/qualitative_{t2i,i2t}_tail.png` |
+| **Fig. 2** (2×2 Expert Audit Summary) | Stage G (`misc/expert_audit_metrics.py --plot_out`) | `plots/general/expert_audit_summary_{prf_summary,precision,error_taxonomy,evidence_provenance}.pdf` |
+| **Fig. 3** (Radar Chart + Lorenz Curve) | Stage B / H-1 (`misc/leak_free_split_and_canonicalize.py --viz_only`) | `outputs/viz/multimodal_canonical_labels_{comparative_radar_chart,diversity_metrics}.png` |
+| **Fig. 4** (3-Seed `mAP@K` Curves) | Stage H-2 (`historyCLIP/roihu_multi_label_inference.sh`) | `outputs/multimodal_canonical_labels/seed_42/inference/quantitative_*_map.{png,pdf}` |
+| **Fig. 5–6** (Qualitative I2T & T2I Tail Retrieval) | Stage H-2 (`historyCLIP/roihu_multi_label_inference.sh`) | `outputs/multimodal_canonical_labels/seed_42/inference/qualitative_{i2t,t2i}_tail.png` |

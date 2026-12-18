@@ -19,7 +19,9 @@ Computes and prints comprehensive debugging diagnostics:
 	6. Residual Error Taxonomy counts, percentages, concrete examples, & LaTeX table
 
 Usage:
-	python expert_audit_metrics.py --annotations /home/farid/datasets/WW_DATASETs/annotation_audit/expert_audit_arena/audit_Farid.json
+	python expert_audit_metrics.py --annotations /home/farid/datasets/WW_DATASETs/annotation_audit/expert_audit/audit_Farid.json
+	python expert_audit_metrics.py --annotations /home/farid/datasets/WW_DATASETs/annotation_audit/expert_audit/audit_Farid.json --plot_out ~/WS_Farid/overleaf_papers/decoupled_llm_vlm/plots/general/expert_audit_summary
+	python expert_audit_metrics.py --from_results_json /home/farid/datasets/WW_DATASETs/annotation_audit/expert_audit/expert_audit_results_x_200_samples.json --plot_out ~/WS_Farid/overleaf_papers/decoupled_llm_vlm/plots/general/expert_audit_summary
 	python expert_audit_metrics.py --annotations expert_audit/audit_farid.json expert_audit/audit_elina.json expert_audit/audit_sanna.json
 	python expert_audit_metrics.py --manifest expert_audit/sample_manifest.json --annotations ~/Downloads/audit_farid.json
 """
@@ -144,11 +146,434 @@ def _resolve_manifest_path(manifest_arg: Optional[str], annotation_paths: List[s
 		f"(checked: {checked}). Pass --manifest explicitly."
 	)
 
+def _apply_pub_rcparams(plt_module: Any) -> None:
+	"""Configure consistent, ACM-JOCCH-friendly publication typography."""
+	plt_module.rcParams.update({
+		"font.family": "sans-serif",
+		"font.sans-serif": ["DejaVu Sans", "Arial", "Helvetica"],
+		"font.size": 10.0,
+		"axes.titlesize": 11.2,
+		"axes.labelsize": 10.0,
+		"xtick.labelsize": 9.2,
+		"ytick.labelsize": 9.2,
+		"legend.fontsize": 8.8,
+		"pdf.fonttype": 42,
+		"ps.fonttype": 42,
+	})
+
+
+def _style_axis(ax: Any, grid_axis: str = "x") -> None:
+	"""Apply clean publication styling (subtle grid, no top/right spines)."""
+	ax.grid(axis=grid_axis, linestyle=":", alpha=0.55, zorder=0)
+	ax.spines["top"].set_visible(False)
+	ax.spines["right"].set_visible(False)
+
+
+def _save_figure(fig: Any, out_prefix: str, suffix: str, dpi: int = 300) -> Tuple[str, str]:
+	"""Save a figure as both vector PDF and high-DPI PNG under <out_prefix>_<suffix>."""
+	import matplotlib.pyplot as plt
+
+	out_dir = os.path.dirname(os.path.abspath(out_prefix))
+	if out_dir:
+		os.makedirs(out_dir, exist_ok=True)
+	stem = f"{out_prefix}_{suffix}"
+	pdf_path = f"{stem}.pdf"
+	png_path = f"{stem}.png"
+	fig.savefig(pdf_path, dpi=dpi, bbox_inches="tight", pad_inches=0.08)
+	fig.savefig(png_path, dpi=dpi, bbox_inches="tight", pad_inches=0.08)
+	plt.close(fig)
+	return pdf_path, png_path
+
+
+def _plot_stratified_precision(
+	results: Dict[str, Any],
+	out_prefix: str,
+	figsize: Tuple[float, float],
+	dpi: int,
+) -> Tuple[str, str]:
+	"""Plot (1/4): Stratified Precision forest plot with 95% bootstrap CIs."""
+	import matplotlib.pyplot as plt
+
+	prec = results["precision_breakdown"]
+	micro_p = float(results["precision_recall_f1"]["micro"]["precision"]) * 100.0
+
+	tier_order = [("head", "Head"), ("body", "Body"), ("tail", "Tail")]
+	source_order = [
+		("VLM", "VLM-Only"),
+		("LLM+VLM", "LLM + VLM"),
+		("Canonical", "Canonical"),
+		("LLM", "LLM-Only"),
+	]
+	archive_order = [
+		("EUROPEANA", "Europeana"),
+		("SMU", "SMU"),
+		("NATIONAL", "NARA"),
+		("WWII", "WWII"),
+	]
+	group_specs = [
+		("By Frequency Tier", prec.get("by_tier", {}), tier_order, "#0072B2"),
+		("By Extraction Source", prec.get("by_source", {}), source_order, "#009E73"),
+		("By Source Archive", prec.get("by_archive", {}), archive_order, "#E69F00"),
+	]
+
+	rows = []  # (y_pos, label, mean_pct, lo_pct, hi_pct, color, is_header)
+	y_cursor = 0.0
+	dividers = []
+	for g_idx, (g_title, g_dict, g_items, g_color) in enumerate(group_specs):
+		if g_idx > 0:
+			dividers.append(y_cursor - 0.12)
+			y_cursor += 0.48
+		rows.append((y_cursor, g_title, None, None, None, g_color, True))
+		y_cursor += 0.85
+		for raw_k, disp_k in g_items:
+			if raw_k not in g_dict:
+				continue
+			blk = g_dict[raw_k]
+			rows.append((
+				y_cursor,
+				f"{disp_k} (n={blk['n_labels']})",
+				float(blk["precision"]) * 100.0,
+				float(blk["ci95"][0]) * 100.0,
+				float(blk["ci95"][1]) * 100.0,
+				g_color,
+				False,
+			))
+			y_cursor += 0.85
+
+	fig, ax = plt.subplots(figsize=figsize)
+	ax.axvline(micro_p, color="#444444", linestyle="--", linewidth=1.2, zorder=1, alpha=0.85)
+	ax.text(
+		micro_p - 1.2,
+		-0.55,
+		f"Overall Micro: {micro_p:.1f}%",
+		ha="right",
+		va="bottom",
+		fontsize=8.6,
+		fontweight="bold",
+		color="#333333",
+	)
+
+	for d_y in dividers:
+		ax.axhline(d_y, color="#DDDDDD", linestyle="-", linewidth=0.8, zorder=0)
+
+	ytick_pos, ytick_lbls = [], []
+	for y, lbl, mean_p, lo_p, hi_p, col, is_hdr in rows:
+		if is_hdr:
+			ax.text(25.5, y, lbl, ha="left", va="center", fontsize=9.0, fontweight="bold", color=col)
+			continue
+		ytick_pos.append(y)
+		ytick_lbls.append(lbl)
+		ax.errorbar(
+			mean_p,
+			y,
+			xerr=[[mean_p - lo_p], [hi_p - mean_p]],
+			fmt="o",
+			color=col,
+			ecolor=col,
+			elinewidth=1.8,
+			capsize=3.2,
+			capthick=1.3,
+			markersize=5.8,
+			markeredgecolor="white",
+			markeredgewidth=0.6,
+			zorder=3,
+		)
+		ax.text(
+			hi_p + 1.5,
+			y,
+			f"{mean_p:.1f}%",
+			ha="left",
+			va="center",
+			fontsize=8.6,
+			fontweight="semibold",
+			color="#222222",
+			bbox={"facecolor": "white", "edgecolor": "none", "alpha": 0.85, "pad": 0.6},
+			zorder=4,
+		)
+
+	ax.set_yticks(ytick_pos)
+	ax.set_yticklabels(ytick_lbls)
+	ax.set_ylim(y_cursor - 0.1, -1.25)
+	ax.set_xlim(24.0, 111.5)
+	xticks = [30, 40, 50, 60, 70, 80, 90, 100]
+	ax.set_xticks(xticks)
+	ax.set_xticklabels([f"{x}%" for x in xticks])
+	ax.set_xlabel("Expert-Validated Precision (%, 95% Bootstrap CI)")
+	# ax.set_title("Stratified Precision Breakdown", fontweight="bold", pad=10)
+	_style_axis(ax, grid_axis="x")
+	fig.tight_layout()
+	return _save_figure(fig, out_prefix, "precision", dpi=dpi)
+
+
+def _plot_error_taxonomy(
+	results: Dict[str, Any],
+	out_prefix: str,
+	figsize: Tuple[float, float],
+	dpi: int,
+) -> Tuple[str, str]:
+	"""Plot (2/4): Residual Error Taxonomy breakdown (% of errors, count, % of all)."""
+	import matplotlib.pyplot as plt
+
+	err_tax = results["error_taxonomy"]
+	err_meta = [
+		("err_metonymic_drift", "Metonymic Drift\n(text-only)", "#D55E00"),
+		("err_hallucination_artifact", "Hallucination /\nArtifact", "#CC79A7"),
+		("err_granularity_mismatch", "Granularity\nMismatch", "#56B4E9"),
+		("err_canonical_overreach", "Canonicalization\nOverreach", "#888888"),
+	]
+	err_rows = []
+	for key, disp, col in err_meta:
+		blk = err_tax.get(key, {"count": 0, "pct_of_errors": 0.0, "pct_of_all_labels": 0.0})
+		err_rows.append((disp, int(blk["count"]), float(blk["pct_of_errors"]), float(blk["pct_of_all_labels"]), col))
+	err_rows.sort(key=lambda x: x[2], reverse=True)
+	total_errors = sum(r[1] for r in err_rows)
+
+	fig, ax = plt.subplots(figsize=figsize)
+	yb = np.arange(len(err_rows))
+	bars = ax.barh(
+		yb,
+		[r[2] for r in err_rows],
+		height=0.54,
+		color=[r[4] for r in err_rows],
+		edgecolor="white",
+		linewidth=0.8,
+		zorder=3,
+	)
+	for bar, (_, cnt, pct_e, pct_all, _) in zip(bars, err_rows):
+		ax.text(
+			bar.get_width() + 1.4,
+			bar.get_y() + bar.get_height() / 2.0,
+			f"{pct_e:.1f}% ({cnt})\n[{pct_all:.1f}% all]",
+			ha="left",
+			va="center",
+			fontsize=8.6,
+			color="#222222",
+		)
+
+	ax.set_yticks(yb)
+	ax.set_yticklabels([r[0] for r in err_rows])
+	ax.invert_yaxis()
+	max_err_pct = max((r[2] for r in err_rows), default=50.0)
+	ax.set_xlim(0.0, max(78.0, max_err_pct + 28.0))
+	ax.set_xlabel("Share of Residual Errors (%)")
+	# ax.set_title(f"Residual Error Taxonomy (n={total_errors})", fontweight="bold", pad=10)
+	_style_axis(ax, grid_axis="x")
+	fig.tight_layout()
+	return _save_figure(fig, out_prefix, "error_taxonomy", dpi=dpi)
+
+
+def _plot_evidence_provenance(
+	results: Dict[str, Any],
+	out_prefix: str,
+	figsize: Tuple[float, float],
+	dpi: int,
+) -> Tuple[str, str]:
+	"""Plot (3/4): Evidence Provenance of tagged valid labels."""
+	import matplotlib.pyplot as plt
+
+	ev_counts = results.get("evidence_provenance_counts") or {}
+	ev_meta = [
+		("image", "Photo Only\n(VLM-grounded)", "#009E73"),
+		("both", "Photo & Caption", "#0072B2"),
+		("metadata", "Metadata Only\n(archival context)", "#E69F00"),
+	]
+	total_ev = sum(int(ev_counts.get(k, 0)) for k, _, _ in ev_meta)
+	ev_rows = []
+	for key, disp, col in ev_meta:
+		cnt = int(ev_counts.get(key, 0))
+		pct = (cnt / total_ev * 100.0) if total_ev > 0 else 0.0
+		ev_rows.append((disp, cnt, pct, col))
+
+	fig, ax = plt.subplots(figsize=figsize)
+	yc = np.arange(len(ev_rows))
+	bars = ax.barh(
+		yc,
+		[r[2] for r in ev_rows],
+		height=0.48,
+		color=[r[3] for r in ev_rows],
+		edgecolor="white",
+		linewidth=0.8,
+		zorder=3,
+	)
+	for bar, (_, cnt, pct, _) in zip(bars, ev_rows):
+		ax.text(
+			bar.get_width() + 1.5,
+			bar.get_y() + bar.get_height() / 2.0,
+			f"{pct:.1f}% ({cnt})",
+			ha="left",
+			va="center",
+			fontsize=8.8,
+			fontweight="semibold",
+			color="#222222",
+		)
+
+	ax.set_yticks(yc)
+	ax.set_yticklabels([r[0] for r in ev_rows])
+	ax.invert_yaxis()
+	max_ev_pct = max((r[2] for r in ev_rows), default=60.0)
+	ax.set_xlim(0.0, max(88.0, max_ev_pct + 26.0))
+	ax.set_xlabel("Share of Tagged Valid Labels (%)")
+	# ax.set_title(f"Evidence Provenance (n={total_ev})", fontweight="bold", pad=10)
+	_style_axis(ax, grid_axis="x")
+	fig.tight_layout()
+	return _save_figure(fig, out_prefix, "evidence_provenance", dpi=dpi)
+
+
+def _plot_prf_summary(
+	results: Dict[str, Any],
+	out_prefix: str,
+	figsize: Tuple[float, float],
+	dpi: int,
+) -> Tuple[str, str]:
+	"""Plot (4/4): Overall Precision, Blind Recall & F1 (Micro vs. Macro with 95% CIs)."""
+	import matplotlib.pyplot as plt
+
+	prf = results["precision_recall_f1"]
+	micro = prf.get("micro", {})
+	macro = prf.get("macro_per_image", {})
+	n_images = int(prf.get("n_images", results.get("n_manifest_samples", 0)))
+	tp = int(round(float(micro.get("precision_tp", 0))))
+	fp = int(round(float(micro.get("precision_fp", 0))))
+	cov = int(round(float(micro.get("recall_covered_sum", 0))))
+	miss = int(round(float(micro.get("recall_missed_sum", 0))))
+
+	metric_specs = [
+		("precision", f"Precision\n({tp:,}/{tp + fp:,} labels)"),
+		("recall", f"Blind Recall\n({cov:,}/{cov + miss:,} concepts)" if (cov + miss) > 0 else "Blind Recall"),
+		("f1", "F1 Score\n(harmonic mean)"),
+	]
+
+	micro_vals, macro_vals, macro_err_lo, macro_err_hi, x_labels = [], [], [], [], []
+	for key, disp in metric_specs:
+		m_val = micro.get(key)
+		mac_blk = macro.get(key, {})
+		mac_mean = mac_blk.get("mean")
+		if m_val is None or mac_mean is None:
+			continue
+		m_pct = float(m_val) * 100.0
+		mac_pct = float(mac_mean) * 100.0
+		ci = mac_blk.get("ci95") or [mac_mean, mac_mean]
+		lo_pct = float(ci[0]) * 100.0
+		hi_pct = float(ci[1]) * 100.0
+		micro_vals.append(m_pct)
+		macro_vals.append(mac_pct)
+		macro_err_lo.append(max(0.0, mac_pct - lo_pct))
+		macro_err_hi.append(max(0.0, hi_pct - mac_pct))
+		x_labels.append(disp)
+
+	fig, ax = plt.subplots(figsize=figsize)
+	x = np.arange(len(x_labels))
+	width = 0.34
+
+	bars_micro = ax.bar(
+		x - width / 2.0,
+		micro_vals,
+		width=width,
+		color="#0072B2",
+		edgecolor="white",
+		linewidth=0.8,
+		label="Micro (Pooled)",
+		zorder=3,
+	)
+	bars_macro = ax.bar(
+		x + width / 2.0,
+		macro_vals,
+		width=width,
+		color="#009E73",
+		edgecolor="white",
+		linewidth=0.8,
+		yerr=[macro_err_lo, macro_err_hi],
+		capsize=3.5,
+		error_kw={"elinewidth": 1.5, "ecolor": "#222222", "capthick": 1.2, "zorder": 4},
+		label="Macro (Per-Image, 95% CI)",
+		zorder=3,
+	)
+
+	for bar, val in zip(bars_micro, micro_vals):
+		ax.text(
+			bar.get_x() + bar.get_width() / 2.0,
+			val + 1.8,
+			f"{val:.1f}%",
+			ha="center",
+			va="bottom",
+			fontsize=8.6,
+			fontweight="semibold",
+			color="#222222",
+		)
+	for bar, val, err_hi in zip(bars_macro, macro_vals, macro_err_hi):
+		ax.text(
+			bar.get_x() + bar.get_width() / 2.0,
+			val + err_hi + 1.8,
+			f"{val:.1f}%",
+			ha="center",
+			va="bottom",
+			fontsize=8.6,
+			fontweight="semibold",
+			color="#222222",
+		)
+
+	ax.set_xticks(x)
+	ax.set_xticklabels(x_labels)
+	ax.set_ylim(0.0, 108.0)
+	ax.set_yticks([0, 20, 40, 60, 80, 100])
+	ax.set_yticklabels([f"{v}%" for v in [0, 20, 40, 60, 80, 100]])
+	ax.set_ylabel("Score (%)")
+	# ax.set_title(f"Audit Precision, Blind Recall & F1 (n={n_images} Images)", fontweight="bold", pad=10)
+	ax.legend(loc="upper right", frameon=True, framealpha=0.92, edgecolor="#DDDDDD")
+	_style_axis(ax, grid_axis="y")
+	fig.tight_layout()
+	return _save_figure(fig, out_prefix, "prf_summary", dpi=dpi)
+
+
+def plot_expert_audit_summary(
+	results: Dict[str, Any],
+	out_prefix: str,
+	dpi: int = 300,
+) -> Dict[str, Tuple[str, str]]:
+	"""
+	Generate four individual publication-ready figures suited for a 2x2 ACM JOCCH grid:
+	  1. <out_prefix>_precision.{pdf,png}           - Stratified Precision (95% bootstrap CIs)
+	  2. <out_prefix>_error_taxonomy.{pdf,png}      - Residual Error Taxonomy breakdown
+	  3. <out_prefix>_evidence_provenance.{pdf,png} - Evidence Provenance of valid labels
+	  4. <out_prefix>_prf_summary.{pdf,png}         - Overall Precision, Blind Recall & F1 (Micro vs. Macro)
+	"""
+	import matplotlib
+	matplotlib.use("Agg")
+	import matplotlib.pyplot as plt
+
+	_apply_pub_rcparams(plt)
+	figsize = (5.4, 4.05)
+
+	outputs = {
+		"precision": _plot_stratified_precision(results, out_prefix, figsize=figsize, dpi=dpi),
+		"error_taxonomy": _plot_error_taxonomy(results, out_prefix, figsize=figsize, dpi=dpi),
+		"evidence_provenance": _plot_evidence_provenance(results, out_prefix, figsize=figsize, dpi=dpi),
+		"prf_summary": _plot_prf_summary(results, out_prefix, figsize=figsize, dpi=dpi),
+	}
+	for name, (pdf_path, png_path) in outputs.items():
+		print(f"[PLOT:{name}] Saved -> {pdf_path} & {png_path}")
+	return outputs
+
+
 def main():
 	parser = argparse.ArgumentParser(description="Compute E1 expert pseudo-label quality, Blind Recall, and IAA metrics")
-	parser.add_argument("--annotations", nargs="+", required=True, help="Path(s) to 1 or more annotator JSON exports")
+	parser.add_argument("--annotations", nargs="+", default=None, help="Path(s) to 1 or more annotator JSON exports")
 	parser.add_argument("--manifest", type=str, default=None, help="Optional path to sample_manifest.json (auto-discovered from --annotations directory if omitted)")
+	parser.add_argument("--from_results_json", type=str, default=None, help="Plot directly from an already-computed expert_audit_results_*.json without re-bootstrapping")
+	parser.add_argument("--plot_out", type=str, default=None, help="Output file prefix (without extension) for the 4 individual .pdf/.png figures (default: <manifest_dir>/expert_audit_summary)")
+	parser.add_argument("--no_plot", action="store_true", help="Skip generating the 4 individual summary figures")
 	args = parser.parse_args()
+
+	if args.from_results_json:
+		res_path = os.path.abspath(args.from_results_json)
+		with open(res_path, "r", encoding="utf-8") as f:
+			results = json.load(f)
+		plot_prefix = os.path.abspath(args.plot_out) if args.plot_out else os.path.join(os.path.dirname(res_path), "expert_audit_summary")
+		plot_expert_audit_summary(results=results, out_prefix=plot_prefix, dpi=300)
+		return
+
+	if not args.annotations:
+		parser.error("Provide --annotations (or --from_results_json to plot from existing results JSON).")
 
 	manifest_path = _resolve_manifest_path(args.manifest, args.annotations)
 	manifest_dir = os.path.dirname(manifest_path)
@@ -491,6 +916,14 @@ def main():
 		print(f"  └─ Top missed blind terms : {missed_concept_examples.most_common(10)}")
 	print("=" * 92)
 	print(f"[SAVED] {out_json_path}")
+
+	if not args.no_plot:
+		plot_prefix = (
+			os.path.abspath(args.plot_out)
+			if args.plot_out
+			else os.path.join(manifest_dir, "expert_audit_summary")
+		)
+		plot_expert_audit_summary(results=results, out_prefix=plot_prefix, dpi=300)
 
 if __name__ == "__main__":
 	main()
