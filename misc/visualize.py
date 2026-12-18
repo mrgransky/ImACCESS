@@ -2296,6 +2296,30 @@ def plot_score_distribution_kde(
 	
 	return saved_paths
 
+def _letterbox_square_rgb(img_arr: np.ndarray, bg_rgb=(245, 246, 248)) -> np.ndarray:
+	"""
+	Pad a non-square RGB image onto a square canvas preserving exact natural
+	aspect ratio so every cell in a qualitative grid shares identical framing
+	with zero distortion or stretching.
+	"""
+	if img_arr is None or img_arr.ndim < 2:
+		return img_arr
+	h, w = img_arr.shape[:2]
+	if h == w:
+		return img_arr
+	side = max(h, w)
+	if img_arr.ndim == 2:
+		canvas = np.full((side, side), bg_rgb[0], dtype=img_arr.dtype)
+	else:
+		channels = img_arr.shape[2]
+		fill = np.array(bg_rgb[:channels], dtype=img_arr.dtype)
+		canvas = np.broadcast_to(fill, (side, side, channels)).copy()
+	y0 = (side - h) // 2
+	x0 = (side - w) // 2
+	canvas[y0:y0 + h, x0:x0 + w] = img_arr
+	return canvas
+
+
 def plot_qualitative_retrieval_i2t(
 	results_by_strategy: Dict[str, Dict],
 	output_dir: str,
@@ -2304,7 +2328,13 @@ def plot_qualitative_retrieval_i2t(
 ) -> str:
 	"""
 	I2T qualitative figure - Publication Ready.
+	Highlights training-defined tail ground-truth labels cleanly, prevents GT
+	vertical overflow across rows, preserves natural aspect ratios via square
+	letterboxing, and exports both 300-DPI PNG and vector PDF.
 	"""
+	matplotlib.rcParams["pdf.fonttype"] = 42
+	matplotlib.rcParams["ps.fonttype"] = 42
+
 	strategies = list(results_by_strategy.keys())
 	if not strategies:
 		return ""
@@ -2313,150 +2343,211 @@ def plot_qualitative_retrieval_i2t(
 	num_images = len(ref_i2t)
 	if num_images == 0:
 		return ""
-	
+
 	n_strat = len(strategies)
-	
-	IMG_COL_W  = 1.5   
-	ROW_H      = 1.5   
-	GT_COL_W   = 2.0   # Made slightly wider for cleaner text wrapping
-	CELL_W     = 2.5
-	HEADER_H   = 0.5  
-	
+
+	IMG_COL_W  = 1.80
+	ROW_H      = 1.90
+	GT_COL_W   = 2.45
+	CELL_W     = 2.65
+	HEADER_H   = 0.50
+
 	fig_w = IMG_COL_W + GT_COL_W + n_strat * CELL_W
-	fig_h = HEADER_H + num_images * ROW_H
-	print(f"fig_w: {fig_w}, fig_h: {fig_h}")
-	fig = plt.figure(figsize=(fig_w, fig_h), dpi=250)
-	
+	fig_h = HEADER_H + num_images * ROW_H + 0.50
+	if verbose:
+		print(f"[I2T qualitative] fig_w={fig_w:.2f}, fig_h={fig_h:.2f}")
+	fig = plt.figure(figsize=(fig_w, fig_h), dpi=300, facecolor="white")
+
 	gs = GridSpec(
 		nrows=num_images + 1,
 		ncols=n_strat + 2,
 		figure=fig,
-		left=0.01, right=0.99,
-		top=0.97,  bottom=0.05,  # Added bottom margin for legend
-		hspace=0.08, wspace=0.05,
+		left=0.012, right=0.988,
+		top=0.965,  bottom=0.068,
+		hspace=0.17, wspace=0.06,
 		height_ratios=[HEADER_H / ROW_H] + [1.0] * num_images,
 		width_ratios=[IMG_COL_W / CELL_W, GT_COL_W / CELL_W] + [1.0] * n_strat,
 	)
-	
+
 	# Headers
 	ax_h_img = fig.add_subplot(gs[0, 0])
 	ax_h_img.axis("off")
 	ax_h_img.text(
-		0.5, 
-		0.5, 
-		"Query Image", 
-		ha="center", 
-		va="center", 
-		fontweight="bold", 
-		fontsize=11, 
-		transform=ax_h_img.transAxes
+		0.5, 0.48, "Query Image",
+		ha="center", va="center", fontweight="bold", fontsize=11.5,
+		color="#1A1A2E", transform=ax_h_img.transAxes,
 	)
-	
+
 	ax_h_gt = fig.add_subplot(gs[0, 1])
 	ax_h_gt.axis("off")
-	ax_h_gt.text(0.5, 0.5, "Ground-Truth", ha="center", va="center", fontweight="bold", fontsize=11, transform=ax_h_gt.transAxes)
-	
+	ax_h_gt.text(
+		0.03, 0.48, "Ground-Truth Labels",
+		ha="left", va="center", fontweight="bold", fontsize=11.5,
+		color="#1A1A2E", transform=ax_h_gt.transAxes,
+	)
+
 	for j, strat in enumerate(strategies):
 		ax_h = fig.add_subplot(gs[0, j + 2])
 		ax_h.axis("off")
 		ax_h.text(
-			0.5, 
-			0.5, 
-			METHOD_STYLE[strat]["label"],
-			ha="center", 
-			va="center", 
-			fontsize=12, 
-			fontweight="bold", 
-			color=METHOD_STYLE.get(strat, {"color": "#000000"})["color"], 
-			transform=ax_h.transAxes
+			0.5, 0.48,
+			METHOD_STYLE.get(strat, {"label": strat})["label"],
+			ha="center", va="center",
+			fontsize=12, fontweight="bold",
+			color=METHOD_STYLE.get(strat, {"color": "#000000"})["color"],
+			transform=ax_h.transAxes,
 		)
-	
-	# Content
-	for i, sample_ref in enumerate(ref_i2t):
-		gt_set = set(sample_ref["ground_truth"])
 
-		# 1. Image
+	TAIL_TXT_COLOR = "#B91C1C"
+	has_any_tail_gt = any(bool(s.get("tail_labels")) for s in ref_i2t)
+
+	# Content rows
+	for i, sample_ref in enumerate(ref_i2t):
+		gt_list = list(sample_ref.get("ground_truth", []))
+		gt_set = set(gt_list)
+		tail_gt_set = set(sample_ref.get("tail_labels", []))
+
+		# 1. Image (letterboxed square to keep identical frame size & natural aspect ratio)
 		ax_img = fig.add_subplot(gs[i + 1, 0])
-		ax_img.axis("off")
+		ax_img.set_xticks([])
+		ax_img.set_yticks([])
+		ax_img.set_facecolor("#F5F6F8")
 		img_arr = _load_image_rgb(sample_ref["image_path"])
 		if img_arr is not None:
-			ax_img.imshow(img_arr, aspect="auto")
+			ax_img.imshow(_letterbox_square_rgb(img_arr), aspect="equal")
 		else:
-			ax_img.set_facecolor("#DDDDDD")
 			ax_img.text(0.5, 0.5, "N/A", ha="center", va="center", transform=ax_img.transAxes)
-						
+		for sp in ax_img.spines.values():
+			sp.set_visible(True)
+			sp.set_color("#D1D5DB")
+			sp.set_linewidth(0.9)
+
 		segment = sample_ref.get("segment", "")
-		bc = SEGMENT_SPECS.get(segment.capitalize(), {"color": "#AAAAAA"})["color"]
-		ax_img.text(0.02, 0.97, segment.upper(), ha="left", va="top", fontsize=max(11 - 1.5, 5.5), fontweight="bold", color="#ffffff", bbox=dict(boxstyle="round,pad=0.15", facecolor=bc, edgecolor="none", alpha=0.85), transform=ax_img.transAxes)
-		
-		# 2. Ground Truth
+		bc = SEGMENT_SPECS.get(segment.capitalize(), {"color": "#C0392B"})["color"]
+		ax_img.text(
+			0.03, 0.96, segment.upper(),
+			ha="left", va="top", fontsize=8.2, fontweight="bold", color="#FFFFFF",
+			bbox=dict(boxstyle="round,pad=0.18", facecolor=bc, edgecolor="none", alpha=0.92),
+			transform=ax_img.transAxes, zorder=8,
+		)
+
+		# 2. Ground Truth (line-by-line rendering with tail label highlighted & zero vertical overlap)
 		ax_gt = fig.add_subplot(gs[i + 1, 1])
+		ax_gt.set_xlim(0, 1)
+		ax_gt.set_ylim(0, 1)
 		ax_gt.axis("off")
-		gt_text = "\n".join(lb for lb in sample_ref["ground_truth"])
-		ax_gt.text(0.05, 0.5, gt_text, ha="left", va="center", fontsize=max(11 - 1, 6), color="#141212", transform=ax_gt.transAxes)
-		
-		# 3. Strategy Cells
+
+		n_gt = max(len(gt_list), 1)
+		gt_fontsize = 8.6 if n_gt <= 6 else (7.9 if n_gt <= 8 else 7.1)
+		line_step = min(0.140, 0.88 / max(n_gt, 1))
+		y_start = 0.5 + 0.5 * (n_gt - 1) * line_step
+		for li, lb in enumerate(gt_list):
+			is_tail_lbl = lb in tail_gt_set
+			if is_tail_lbl:
+				lb_short = lb if len(lb) <= 22 else lb[:21] + "…"
+				display_lb = f"• {lb_short} [tail]"
+			else:
+				lb_short = lb if len(lb) <= 29 else lb[:28] + "…"
+				display_lb = f"  {lb_short}"
+			ax_gt.text(
+				0.02, y_start - li * line_step,
+				display_lb,
+				ha="left", va="center",
+				fontsize=gt_fontsize,
+				fontweight="bold" if is_tail_lbl else "normal",
+				color=TAIL_TXT_COLOR if is_tail_lbl else "#1F2937",
+				transform=ax_gt.transAxes,
+			)
+
+		# 3. Strategy prediction cells
 		for j, strat in enumerate(strategies):
 			ax = fig.add_subplot(gs[i + 1, j + 2])
 			ax.set_xlim(0, 1)
-			ax.set_ylim(-0.5, topk - 0.5)
+			ax.set_ylim(-0.55, topk - 0.45)
 			ax.invert_yaxis()
 			ax.axis("off")
-						
+
 			strat_data = results_by_strategy[strat]["i2t"]
 			match = next((s for s in strat_data if s["image_path"] == sample_ref["image_path"]), None)
-						
+
 			if match is None:
 				ax.text(0.5, 0.5, "–", ha="center", va="center", transform=ax.transAxes)
 				continue
-								
+
 			labels = match["retrieved_labels"][:topk]
 			for k, lbl in enumerate(labels):
 				hit = lbl in gt_set
-								
-				# Modern Pill-Badge Styling
-				bg_col = "#E8F5E9" if hit else "#FFEBEE"   # Soft green / soft red
-				edge_col = "#4DAC26" if hit else "#F5695F" # Strong green / strong red
-				txt_col = "#1A5C10" if hit else "#8B1A0D"  # Dark green / dark red text
-				
+				is_tail_hit = hit and (lbl in tail_gt_set)
+
+				if is_tail_hit:
+					bg_col, edge_col, txt_col = "#DCFCE7", "#15803D", "#14532D"
+					pill_lw = 1.9
+					lbl_s = lbl if len(lbl) <= 24 else lbl[:23] + "…"
+					lbl_disp = f"{lbl_s} [tail]"
+				elif hit:
+					bg_col, edge_col, txt_col = "#E8F5E9", "#4DAC26", "#1A5C10"
+					pill_lw = 1.3
+					lbl_disp = lbl if len(lbl) <= 30 else lbl[:29] + "…"
+				else:
+					bg_col, edge_col, txt_col = "#FEF2F2", "#F87171", "#991B1B"
+					pill_lw = 1.1
+					lbl_disp = lbl if len(lbl) <= 30 else lbl[:29] + "…"
+
 				ax.text(
-					0.05, 
-					k,
-					lbl,
-					ha="left", 
-					va="center",
-					fontsize=8.6,
+					0.05, k, lbl_disp,
+					ha="left", va="center",
+					fontsize=8.5,
 					color=txt_col,
 					fontweight="bold" if hit else "normal",
 					bbox=dict(
-						boxstyle="round,pad=0.3", 
-						facecolor=bg_col, 
-						edgecolor=edge_col, 
-						linewidth=1.2,
-						alpha=0.9
+						boxstyle="round,pad=0.32",
+						facecolor=bg_col,
+						edgecolor=edge_col,
+						linewidth=pill_lw,
+						alpha=0.95,
 					),
 				)
-			ax.axvline(0, color="#DDDDDD", linewidth=1.0) # Softened the divider line
+			ax.axvline(0.0, color="#E5E7EB", linewidth=1.0)
+
+		# Subtle horizontal divider between query rows
+		if i < num_images - 1:
+			row_pos = gs[i + 1, 0].get_position(fig)
+			next_pos = gs[i + 2, 0].get_position(fig)
+			y_sep = 0.5 * (row_pos.y0 + next_pos.y1)
+			fig.add_artist(
+				plt.Line2D(
+					[0.015, 0.985], [y_sep, y_sep],
+					transform=fig.transFigure, color="#E5E7EB", linewidth=0.8,
+				)
+			)
 
 	# Legend
-	hit_patch = Patch(color="#E8F5E9", ec="#4DAC26", lw=1.5, label="Correct label (hit)")
-	miss_patch = Patch(color="#FFEBEE", ec="#F5695F", lw=1.5, label="Incorrect label (miss)")
+	handles = [
+		Patch(facecolor="#E8F5E9", edgecolor="#4DAC26", lw=1.5, label="Correct label (exact hit)"),
+		Patch(facecolor="#FEF2F2", edgecolor="#F87171", lw=1.3, label="Incorrect label (miss)"),
+	]
+	if has_any_tail_gt:
+		handles.append(
+			Patch(facecolor="#FEE2E2", edgecolor=TAIL_TXT_COLOR, lw=1.5, label="[tail] = Training-defined tail GT label")
+		)
 	fig.legend(
-		handles=[hit_patch, miss_patch],
+		handles=handles,
 		loc="lower center",
-		ncol=2,
-		fontsize=10,
+		ncol=len(handles),
+		fontsize=9.3,
 		frameon=False,
-		bbox_to_anchor=(0.5, -0.01),
+		bbox_to_anchor=(0.5, 0.004),
 	)
 
-	fname = os.path.join(output_dir, f"qualitative_i2t_tail.png")
-	fig.savefig(fname, dpi=250, bbox_inches="tight")
+	fname = os.path.join(output_dir, "qualitative_i2t_tail.png")
+	pdf_fname = os.path.join(output_dir, "qualitative_i2t_tail.pdf")
+	fig.savefig(fname, dpi=300, bbox_inches="tight", facecolor="white")
+	fig.savefig(pdf_fname, bbox_inches="tight", facecolor="white")
 	plt.close(fig)
-	
+
 	if verbose:
-		print(f"[I2T qualitative] Saved → {fname}")
-	
+		print(f"[I2T qualitative] Saved → {fname} (+ PDF)")
+
 	return fname
 
 def plot_qualitative_retrieval_t2i(
@@ -2467,19 +2558,13 @@ def plot_qualitative_retrieval_t2i(
 ) -> str:
 	"""
 	T2I qualitative figure — Publication Ready.
-
-	Correctness indicator
-	─────────────────────
-	Hit/miss is read directly from match["hits"][0] (pre-computed field in the
-	t2i results dict).  No I2T cross-lookup needed.
-
-	Each cell shows:
-		• The retrieved image
-		• A strategy-coloured spine  (which method)
-		• A top-right corner triangle badge  green ✓ = hit  |  red ✗ = miss
-		• The retrieved image's GT labels as a small text overlay (bottom strip)
-		• The similarity score in the bottom-left corner
+	Uses crisp vector checkmark/cross corner badges, shows training/test support
+	under each tail query label, preserves natural aspect ratio via square
+	letterboxing inside strategy-colored frames, and exports 300-DPI PNG + PDF.
 	"""
+	matplotlib.rcParams["pdf.fonttype"] = 42
+	matplotlib.rcParams["ps.fonttype"] = 42
+
 	strategies = list(results_by_strategy.keys())
 	if not strategies:
 		return ""
@@ -2499,24 +2584,24 @@ def plot_qualitative_retrieval_t2i(
 	n_strat  = len(strategies)
 	topk     = max(1, topk)
 
-	QUERY_W  = 2.3
-	CELL_W   = 1.7
-	ROW_H    = 1.7
-	HEADER_H = 0.5
+	QUERY_W  = 2.60
+	CELL_W   = 1.85
+	ROW_H    = 1.85
+	HEADER_H = 0.50
 
 	fig_w = QUERY_W + n_strat * CELL_W
-	fig_h = HEADER_H + num_labels * ROW_H * topk
+	fig_h = HEADER_H + num_labels * ROW_H * topk + 0.58
 	if verbose:
-		print(f"  fig_w={fig_w:.1f}  fig_h={fig_h:.1f}")
+		print(f"  fig_w={fig_w:.2f}  fig_h={fig_h:.2f}")
 
-	fig = plt.figure(figsize=(fig_w, fig_h), dpi=250)
+	fig = plt.figure(figsize=(fig_w, fig_h), dpi=300, facecolor="white")
 	gs  = GridSpec(
 		nrows         = num_labels + 1,
 		ncols         = n_strat + 1,
 		figure        = fig,
-		left=0.01, right=0.99,
-		top=0.97,  bottom=0.06,
-		hspace=0.08, wspace=0.06,
+		left=0.015, right=0.985,
+		top=0.965,  bottom=0.088,
+		hspace=0.11, wspace=0.07,
 		height_ratios = [HEADER_H / ROW_H] + [1.0] * num_labels,
 		width_ratios  = [QUERY_W / CELL_W]  + [1.0] * n_strat,
 	)
@@ -2524,9 +2609,9 @@ def plot_qualitative_retrieval_t2i(
 	ax_corner = fig.add_subplot(gs[0, 0])
 	ax_corner.axis("off")
 	ax_corner.text(
-		0.05, 0.5, "Query Label",
+		0.04, 0.48, "Tail Query Label",
 		ha="left", va="center",
-		fontsize=11, fontweight="bold",
+		fontsize=11.5, fontweight="bold", color="#1A1A2E",
 		transform=ax_corner.transAxes,
 	)
 
@@ -2534,41 +2619,63 @@ def plot_qualitative_retrieval_t2i(
 		ax_h = fig.add_subplot(gs[0, j + 1])
 		ax_h.axis("off")
 		ax_h.text(
-			0.5, 0.5,
-			METHOD_STYLE[strat]["label"],
+			0.5, 0.48,
+			METHOD_STYLE.get(strat, {"label": strat})["label"],
 			ha="center", va="center",
-			fontsize=11, fontweight="bold",
+			fontsize=11.5, fontweight="bold",
 			color=METHOD_STYLE.get(strat, {"color": "#000000"})["color"],
 			transform=ax_h.transAxes,
 		)
 
-	BADGE_SIZE  = 0.22        # triangle occupies this fraction of cell edge
-	HIT_COLOR   = "#27AE60"   # green
-	MISS_COLOR  = "#E74C3C"   # red
+	BADGE_SIZE  = 0.24        # triangle occupies this fraction of cell edge
+	HIT_COLOR   = "#1E8449"   # rich green
+	MISS_COLOR  = "#C0392B"   # rich crimson
 
 	hit_count  = 0
 	miss_count = 0
 
 	for i, sample_ref in enumerate(ref_t2i):
 		query_label = sample_ref["query_label"]
+		f_tr = sample_ref.get("train_freq")
+		n_te = sample_ref.get("test_gallery_positives")
 
-		# Query-label cell
+		# Query-label cell with deterministic wrapping & subtle frequency subtitle
 		ax_q = fig.add_subplot(gs[i + 1, 0])
 		ax_q.axis("off")
+		has_meta = (f_tr is not None or n_te is not None)
+		wrapped_q = textwrap.fill(query_label, width=22)
+		n_q_lines = wrapped_q.count("\n") + 1
+		y_q = (0.62 if n_q_lines >= 2 else 0.57) if has_meta else 0.50
+		y_meta = 0.24 if n_q_lines >= 2 else 0.34
 		ax_q.text(
-			0.05, 0.5,
-			query_label,
+			0.04, y_q,
+			wrapped_q,
 			ha="left", va="center",
-			fontsize=10, fontweight="bold",
-			color="#1A1A2E",
-			wrap=True,
+			fontsize=10.3 if n_q_lines == 1 else 9.6,
+			fontweight="bold",
+			color="#111827",
+			linespacing=1.18,
 			transform=ax_q.transAxes,
 		)
+		if has_meta:
+			parts = []
+			if f_tr is not None:
+				parts.append(f"train: {f_tr}")
+			if n_te is not None:
+				parts.append(f"test pos: {n_te}")
+			ax_q.text(
+				0.04, y_meta,
+				"(" + ", ".join(parts) + ")",
+				ha="left", va="center",
+				fontsize=8.0, color="#6B7280", style="italic",
+				transform=ax_q.transAxes,
+			)
 
 		for j, strat in enumerate(strategies):
 			ax = fig.add_subplot(gs[i + 1, j + 1])
 			ax.set_xticks([])
 			ax.set_yticks([])
+			ax.set_facecolor("#F5F6F8")
 
 			strat_t2i = results_by_strategy[strat]["t2i"]
 			match = next(
@@ -2576,7 +2683,6 @@ def plot_qualitative_retrieval_t2i(
 				None,
 			)
 
-			# ── Empty cell ────────────────────────────────────────────────────
 			if match is None or not match.get("retrieved_paths"):
 				ax.set_facecolor("#FFFAFA")
 				ax.text(0.5, 0.5, "–", ha="center", va="center",
@@ -2585,18 +2691,9 @@ def plot_qualitative_retrieval_t2i(
 					spine.set_visible(False)
 				continue
 
-			img_path   = match["retrieved_paths"][0]
-			img_score  = (match["retrieved_scores"][0]
-							if match.get("retrieved_scores") else None)
-
-			# ── Hit/miss: read pre-computed field directly ────────────────────
-			#
-			#   match["hits"] is a list aligned with retrieved_paths.
-			#   match["hits"][0] → bool for the top-1 retrieved image.
-			#   match["retrieved_labels"][0] → GT labels of that image (list).
-			#
+			img_path  = match["retrieved_paths"][0]
 			is_hit    = bool(match.get("hits", [False])[0])
-			img_gt    = match.get("retrieved_labels", [[]])[0]   # GT of retrieved image
+			img_gt    = match.get("retrieved_labels", [[]])[0]
 
 			if is_hit:
 				hit_count  += 1
@@ -2605,16 +2702,17 @@ def plot_qualitative_retrieval_t2i(
 
 			if verbose:
 				print(
-					f"row: {i:<2}strat={strat:<12}"
-					f"query: {query_label:<30}"
-					f"img={os.path.basename(img_path):<80}"
-					f"hit={is_hit:<4}"
-					f"img_GT: {img_gt}"
+					f"row: {i:<2} strat={strat:<14} "
+					f"query={query_label:<26} "
+					f"hit={str(is_hit):<5} "
+					f"first_hit_rank={str(match.get('first_true_hit_rank', '?')):<6} "
+					f"img={os.path.basename(img_path):<50} "
+					f"img_GT={img_gt}"
 				)
 
 			img_arr = _load_image_rgb(img_path)
 			if img_arr is not None:
-				ax.imshow(img_arr, aspect="auto")
+				ax.imshow(_letterbox_square_rgb(img_arr), aspect="equal")
 			else:
 				ax.set_facecolor("#DDDDDD")
 				ax.text(0.5, 0.5, "N/A", ha="center", va="center",
@@ -2624,17 +2722,12 @@ def plot_qualitative_retrieval_t2i(
 			for spine in ax.spines.values():
 				spine.set_visible(True)
 				spine.set_color(strat_color)
-				spine.set_linewidth(2.2)
+				spine.set_linewidth(2.3)
 
-			# ── Corner triangle badge (top-right) ─────────────────────────────
-			#
-			#   Three vertices in axes-fraction space forming a right triangle
-			#   flush with the top-right corner:
-			#     (1-s, 1)  →  (1, 1)  →  (1, 1-s)
-			#
+			# Top-right corner triangle badge
 			badge_color = HIT_COLOR if is_hit else MISS_COLOR
-			bx = [1.0 - BADGE_SIZE, 1.0,              1.0             ]
-			by = [1.0,              1.0,               1.0 - BADGE_SIZE]
+			bx = [1.0 - BADGE_SIZE, 1.0, 1.0]
+			by = [1.0, 1.0, 1.0 - BADGE_SIZE]
 			ax.fill(
 				bx, by,
 				transform=ax.transAxes,
@@ -2642,122 +2735,59 @@ def plot_qualitative_retrieval_t2i(
 				zorder=10,
 				clip_on=True,
 			)
-			# Icon centred on the visual centroid of the triangle
-			icon_x = 1.0 - BADGE_SIZE * 0.38
-			icon_y = 1.0 - BADGE_SIZE * 0.38
-			# ax.text(
-			# 	icon_x, icon_y,
-			# 	"✓" if is_hit else "✗",
-			# 	transform=ax.transAxes,
-			# 	ha="center", va="center",
-			# 	fontsize=7.0, fontweight="bold",
-			# 	color="white",
-			# 	zorder=11,
-			# )
 
-			# ── Correctness marker inside badge (matplotlib-native, no Unicode) ───
-			marker_style = dict(
-				transform   = ax.transAxes,
-				markersize  = 5.5,
-				clip_on     = True,
-				zorder      = 11,
-			)
+			# Pure vector checkmark (hit) or crisp cross (miss) — zero Unicode glyph dependency
+			cx = 1.0 - BADGE_SIZE * 0.34
+			cy = 1.0 - BADGE_SIZE * 0.34
 			if is_hit:
 				ax.plot(
-					icon_x, icon_y,
-					marker          = "D",      # filled diamond → clean "confirmed" symbol
-					color           = "white",
-					markeredgecolor = "white",
-					markeredgewidth = 0.5,
-					**marker_style,
+					[cx - 0.042, cx - 0.010, cx + 0.048],
+					[cy + 0.004, cy - 0.032, cy + 0.040],
+					transform=ax.transAxes,
+					color="white",
+					linewidth=2.3,
+					solid_capstyle="round",
+					solid_joinstyle="round",
+					zorder=11,
+					clip_on=True,
 				)
 			else:
+				d = 0.032
 				ax.plot(
-					icon_x, icon_y,
-					marker          = "x",      # cross → rejection / miss
-					color           = "white",
-					markeredgecolor = "white",
-					markeredgewidth = 1.8,      # thicker stroke makes "x" legible at small size
-					**marker_style,
+					[cx - d, cx + d], [cy - d, cy + d],
+					transform=ax.transAxes, color="white", linewidth=2.1,
+					solid_capstyle="round", zorder=11, clip_on=True,
 				)
-
-			# # ── Retrieved image GT labels (bottom strip) ──────────────────────
-			# #
-			# #   Highlight the query label in the GT list to make the hit/miss
-			# #   reason immediately legible.  Labels are comma-separated; the
-			# #   matching label is wrapped in brackets if it is a hit.
-			# #
-			# if img_gt:
-			# 	def _fmt_label(lbl: str) -> str:
-			# 		if lbl == query_label:
-			# 			return f"[{lbl}]" if is_hit else lbl
-			# 		return lbl
-
-			# 	gt_str = ",  ".join(_fmt_label(l) for l in img_gt)
-			# 	# Truncate if too long to fit
-			# 	max_chars = 38
-			# 	if len(gt_str) > max_chars:
-			# 		gt_str = gt_str[:max_chars - 1] + "…"
-
-			# 	ax.text(
-			# 		0.03, 0.03,
-			# 		gt_str,
-			# 		transform=ax.transAxes,
-			# 		ha="left", va="bottom",
-			# 		fontsize=5.2,
-			# 		color="white",
-			# 		fontweight="normal",
-			# 		bbox=dict(
-			# 			boxstyle="round,pad=0.20",
-			# 			facecolor="#000000",
-			# 			alpha=0.52,
-			# 			edgecolor="none",
-			# 		),
-			# 		zorder=9,
-			# 	)
-
-			# ── Similarity score (top-left, small) ───────────────────────────
-			# if img_score is not None:
-			# 	ax.text(
-			# 		0.03, 0.97,
-			# 		f"s={img_score:.3f}",
-			# 		transform=ax.transAxes,
-			# 		ha="left", va="top",
-			# 		fontsize=5.5,
-			# 		color="white",
-			# 		bbox=dict(
-			# 			boxstyle="round,pad=0.18",
-			# 			facecolor="#000000",
-			# 			alpha=0.42,
-			# 			edgecolor="none",
-			# 		),
-			# 		zorder=9,
-			# 	)
+				ax.plot(
+					[cx - d, cx + d], [cy + d, cy - d],
+					transform=ax.transAxes, color="white", linewidth=2.1,
+					solid_capstyle="round", zorder=11, clip_on=True,
+				)
 
 	total = hit_count + miss_count
 	hit_patch  = Patch(
 		facecolor=HIT_COLOR,
 		edgecolor="none",
-		label=f"Hit  — query label ∈ retrieved image GT",
+		label="Hit — query label in retrieved image GT",
 	)
 	miss_patch = Patch(
 		facecolor=MISS_COLOR,
 		edgecolor="none",
-		label=f"Miss — query label ∉ retrieved image GT",
+		label="Miss — query label not in retrieved image GT",
 	)
 	fig.legend(
 		handles=[hit_patch, miss_patch],
 		loc="lower center",
 		ncol=2,
-		fontsize=8.5,
+		fontsize=8.8,
 		frameon=False,
-		bbox_to_anchor=(0.5, 0.0),
+		bbox_to_anchor=(0.5, 0.004),
 		title=(
-			f"Overall P@1 = {hit_count}/{total}"
-			f"  ({100 * hit_count / max(total, 1):.1f}%)"
-			f"  across {n_strat} strategies × {num_labels} queries"
+			f"Strict P@1 = {hit_count}/{total}"
+			f" ({100 * hit_count / max(total, 1):.1f}%)"
+			f" across {n_strat} strategies × {num_labels} tail queries"
 		),
-		title_fontsize=8.5,
+		title_fontsize=9.0,
 	)
 
 	if verbose:
@@ -2767,11 +2797,13 @@ def plot_qualitative_retrieval_t2i(
 		)
 
 	out_fname = os.path.join(output_dir, "qualitative_t2i_tail.png")
-	fig.savefig(out_fname, dpi=250, bbox_inches="tight")
+	pdf_fname = os.path.join(output_dir, "qualitative_t2i_tail.pdf")
+	fig.savefig(out_fname, dpi=300, bbox_inches="tight", facecolor="white")
+	fig.savefig(pdf_fname, bbox_inches="tight", facecolor="white")
 	plt.close(fig)
 
 	if verbose:
-		print(f"[T2I qualitative] Saved → {out_fname}")
+		print(f"[T2I qualitative] Saved → {out_fname} (+ PDF)")
 
 	return out_fname
 

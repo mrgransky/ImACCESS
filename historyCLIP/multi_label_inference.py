@@ -391,18 +391,314 @@ def _load_checkpoint_into_model(
 	checkpoint = torch.load(ft_path, map_location=device)
 	state_dict = checkpoint.get('model_state_dict', checkpoint)
 
-	# Key translation for probe checkpoints (saved as bare linear layer)
-	print(f"Loading {ft_path} into {type(model)}")
-	# print(f"Checkpoint keys (sample): {list(state_dict.keys())}")
+	print(f"Loading {ft_path} into {type(model)} ({len(state_dict)} ckpt keys)")
 	try:
 		missing, unexpected = model.load_state_dict(state_dict, strict=False)
+		matched = len(state_dict) - len(unexpected)
+		print(
+			f"  [CKPT LOAD] matched={matched}/{len(state_dict)} "
+			f"| missing={len(missing)} | unexpected={len(unexpected)}"
+		)
 		if verbose and (missing or unexpected):
-			print(f"{len(missing)} Missing: {missing}")
-			print(f"{len(unexpected)} Unexpected: {unexpected}")
+			if missing:
+				print(f"    missing[:10]   : {missing[:10]}")
+			if unexpected:
+				print(f"    unexpected[:10]: {unexpected[:10]}")
 	except Exception as e:
 		print(f"[WARNING] load_state_dict failed:\n{e}")
 
 	return model
+
+
+def print_quantitative_debug_report(
+	all_results: Dict[str, Dict],
+	all_results_std: Optional[Dict[str, Dict]] = None,
+	eval_split: str = "test",
+	metric: str = "mAP",
+) -> None:
+	"""
+	Print comprehensive quantitative debugging tables across all strategies,
+	all 6 panels (I2T/T2I x Overall/Head/Tail), and all cutoffs K, including
+	#1/#2 strategy per cutoff (cutoff-invariance audit) and K=1->5->10->20 trends.
+	"""
+	if not all_results:
+		return
+
+	std_map = all_results_std or {}
+	strat_order = [
+		"zero_shot", "probe", "full", "clip_adapter_v", "tip_adapter_f",
+		"lora", "lora_plus", "rslora", "dora", "vera", "ia3",
+	]
+	strats = [s for s in strat_order if s in all_results] + [
+		s for s in all_results if s not in strat_order
+	]
+
+	print("\n" + "=" * 116)
+	print(f"[QUANTITATIVE DEBUG REPORT — {eval_split.upper()} SPLIT | {metric}@K (3-seed mean ± std)]")
+	print("=" * 116)
+
+	for dr in ("i2t", "t2i"):
+		for tier in ("overall", "head", "rare"):
+			ks = sorted(
+				{
+					k
+					for st in strats
+					for k in all_results.get(st, {}).get(dr, {}).get(tier, {}).get(metric, {}).keys()
+				},
+				key=lambda x: int(x),
+			)
+			if not ks:
+				continue
+			tier_label = "TAIL (rare)" if tier == "rare" else tier.upper()
+			print(f"\n--- {dr.upper()} | {tier_label} ({metric}@K) ---")
+			hdr = f"{'Strategy':<16} | " + " | ".join(f"{'K=' + k:^15}" for k in ks) + " | Trend (K1->Kmax)"
+			print(hdr)
+			print("-" * len(hdr))
+			for st in strats:
+				m_dict = all_results.get(st, {}).get(dr, {}).get(tier, {}).get(metric, {})
+				s_dict = std_map.get(st, {}).get(dr, {}).get(tier, {}).get(metric, {})
+				cells = []
+				vals = []
+				for k in ks:
+					if k in m_dict:
+						mv = float(m_dict[k])
+						sv = float(s_dict.get(k, 0.0))
+						cells.append(f"{mv:6.4f} ± {sv:6.4f}")
+						vals.append(mv)
+					else:
+						cells.append(f"{'n/a':^15}")
+				trend = f"{vals[0]:.3f} -> {vals[-1]:.3f} ({vals[-1] - vals[0]:+.3f})" if len(vals) >= 2 else "n/a"
+				print(f"{st:<16} | " + " | ".join(cells) + f" | {trend}")
+
+			# Cutoff-invariance check: top-3 methods at each K
+			print("  Top-3 by cutoff:")
+			top1_by_k = []
+			for k in ks:
+				ranked = sorted(
+					[
+						(st, float(all_results[st][dr][tier][metric][k]))
+						for st in strats
+						if k in all_results.get(st, {}).get(dr, {}).get(tier, {}).get(metric, {})
+					],
+					key=lambda x: x[1],
+					reverse=True,
+				)[:3]
+				if ranked:
+					top1_by_k.append((k, ranked[0][0]))
+				rstr = ", ".join(f"#{idx+1} {st} ({val:.4f})" for idx, (st, val) in enumerate(ranked))
+				print(f"    K={k:<2}: {rstr}")
+			if top1_by_k:
+				winners = {w for _, w in top1_by_k}
+				if len(winners) == 1:
+					print(f"  => Top-1 cutoff invariance: INVARIANT ({top1_by_k[0][1]} leads at all K={ks})")
+				else:
+					seq = " -> ".join(f"K={k}:{w}" for k, w in top1_by_k)
+					print(f"  => Top-1 cutoff invariance: VARIES ({seq})")
+
+	# Cross-tier diagnostic table at primary cutoff K=10 (Head vs Tail & gain vs Zero-Shot)
+	print(f"\n--- CROSS-TIER SUMMARY AT K=10 ({metric}@10: Head/Tail Gap & Gain vs Zero-Shot) ---")
+	for dr in ("i2t", "t2i"):
+		zs_ov = all_results.get("zero_shot", {}).get(dr, {}).get("overall", {}).get(metric, {}).get("10")
+		zs_hd = all_results.get("zero_shot", {}).get(dr, {}).get("head", {}).get(metric, {}).get("10")
+		zs_tl = all_results.get("zero_shot", {}).get(dr, {}).get("rare", {}).get(metric, {}).get("10")
+		print(f"\n  [{dr.upper()} @10]")
+		print(
+			f"  {'Strategy':<16} | {'Overall':>8} {'(vs ZS)':>13} | "
+			f"{'Head':>8} {'(vs ZS)':>13} | {'Tail':>8} {'(vs ZS)':>13} | "
+			f"{'Hd-Tl':>7} {'Hd/Tl':>7}"
+		)
+		print("  " + "-" * 108)
+		for st in strats:
+			ov = all_results.get(st, {}).get(dr, {}).get("overall", {}).get(metric, {}).get("10")
+			hd = all_results.get(st, {}).get(dr, {}).get("head", {}).get(metric, {}).get("10")
+			tl = all_results.get(st, {}).get(dr, {}).get("rare", {}).get(metric, {}).get("10")
+			if ov is None and hd is None and tl is None:
+				continue
+			def _rel(v, z):
+				if v is None or z is None or z <= 0:
+					return f"{'n/a':>13}"
+				return f"{v - z:+.3f} ({v / z:4.2f}x)"
+			hd_tl_diff = f"{hd - tl:+.4f}" if (hd is not None and tl is not None) else "    n/a"
+			hd_tl_ratio = f"{hd / tl:6.2f}x" if (hd is not None and tl is not None and tl > 0) else "    inf"
+			print(
+				f"  {st:<16} | "
+				f"{(f'{ov:.4f}' if ov is not None else 'n/a'):>8} {_rel(ov, zs_ov):>13} | "
+				f"{(f'{hd:.4f}' if hd is not None else 'n/a'):>8} {_rel(hd, zs_hd):>13} | "
+				f"{(f'{tl:.4f}' if tl is not None else 'n/a'):>8} {_rel(tl, zs_tl):>13} | "
+				f"{hd_tl_diff:>7} {hd_tl_ratio:>7}"
+			)
+	print("=" * 116)
+
+
+def print_qualitative_debug_report(
+	qualitative_results: Dict[str, Dict],
+	i2t_strategies: List[str],
+	t2i_strategies: List[str],
+	train_label_freq: Optional[Dict[str, int]] = None,
+	eval_split: str = "test",
+	i2t_topk: int = 3,
+	t2i_topk: int = 1,
+) -> None:
+	"""
+	Print comprehensive per-sample and aggregate qualitative diagnostics for
+	both I2T and T2I tail retrieval (exact GT ranks, tail-label ranks,
+	first-hit gallery ranks, top-5 predictions, archive & title metadata).
+	"""
+	tfreq = train_label_freq or {}
+
+	# ── 1) I2T DETAILED AUDIT ────────────────────────────────────────────────
+	active_i2t = [s for s in i2t_strategies if s in qualitative_results]
+	if active_i2t:
+		ref_i2t = qualitative_results[active_i2t[0]]["i2t"]
+		print("\n" + "=" * 116)
+		print(f"[QUALITATIVE I2T DEBUG AUDIT — {eval_split.upper()} | Top-{i2t_topk} | Strategies: {active_i2t}]")
+		print("=" * 116)
+
+		strat_tot_hits = {s: 0 for s in active_i2t}
+		strat_tail_hits = {s: 0 for s in active_i2t}
+		strat_hit10_imgs = {s: 0 for s in active_i2t}
+		strat_tail_hit10_imgs = {s: 0 for s in active_i2t}
+		strat_best_tail_ranks = {s: [] for s in active_i2t}
+
+		for qi, ref in enumerate(ref_i2t, 1):
+			gt = ref.get("ground_truth", [])
+			tail_gt = ref.get("tail_labels", [])
+			tail_set = set(tail_gt)
+			gt_fmt = [
+				f"{lb} (f_tr={tfreq.get(lb, '?')}{', TAIL' if lb in tail_set else ''})"
+				for lb in gt
+			]
+			print(f"\n[I2T Query {qi}/{len(ref_i2t)}] {os.path.basename(ref['image_path'])}")
+			if ref.get("archive"):
+				print(f"  Archive     : {ref['archive']}")
+			if ref.get("title"):
+				print(f"  Title       : {ref['title'][:140]}")
+			print(f"  GT ({len(gt):>2} lbls): {', '.join(gt_fmt)}")
+			print(f"  Tail GT     : {tail_gt}")
+
+			for st in active_i2t:
+				match = next(
+					(x for x in qualitative_results[st]["i2t"] if x["image_path"] == ref["image_path"]),
+					None,
+				)
+				if not match:
+					continue
+				preds = match["retrieved_labels"][:i2t_topk]
+				scores = match["retrieved_scores"][:i2t_topk]
+				gt_set = set(gt)
+				formatted = []
+				for lbl, sc in zip(preds, scores):
+					is_hit = lbl in gt_set
+					is_tail = lbl in tail_set
+					tag = "TAIL-HIT" if (is_hit and is_tail) else ("HIT" if is_hit else "miss")
+					if is_hit:
+						strat_tot_hits[st] += 1
+					if is_hit and is_tail:
+						strat_tail_hits[st] += 1
+					formatted.append(f"'{lbl}' ({sc:+.3f}, {tag})")
+				tail_ranks = match.get("tail_label_ranks", {})
+				gt_ranks = match.get("gt_label_ranks", {})
+				gt_ranks_sorted = sorted(gt_ranks.items(), key=lambda kv: kv[1])
+				best_gt_r = match.get("best_gt_rank")
+				best_tail_r = match.get("best_tail_rank")
+				if best_gt_r is not None and best_gt_r <= 10:
+					strat_hit10_imgs[st] += 1
+				if best_tail_r is not None:
+					strat_best_tail_ranks[st].append(best_tail_r)
+					if best_tail_r <= 10:
+						strat_tail_hit10_imgs[st] += 1
+				top10 = match.get("top10_labels", [])
+				print(f"    {st:<14} Top-{i2t_topk}: " + " | ".join(formatted))
+				print(
+					f"                   best_GT_rank={best_gt_r} | tail_GT_ranks={tail_ranks} "
+					f"| top4..10={top10[i2t_topk:10]}"
+				)
+				if gt_ranks_sorted:
+					gt_r_str = ", ".join(f"{lb}:#{rk}" for lb, rk in gt_ranks_sorted)
+					print(f"                   all_GT_ranks={gt_r_str}")
+
+		n_slots = len(ref_i2t) * i2t_topk
+		n_imgs = max(len(ref_i2t), 1)
+		print("\n  --- I2T Qualitative Summary ---")
+		for st in active_i2t:
+			med_tr = float(np.median(strat_best_tail_ranks[st])) if strat_best_tail_ranks[st] else float("nan")
+			print(
+				f"    {st:<14}: P@{i2t_topk}={strat_tot_hits[st]:>2}/{n_slots} ({100.0*strat_tot_hits[st]/max(n_slots,1):5.1f}%) "
+				f"| exact_tail_hits@{i2t_topk}={strat_tail_hits[st]} "
+				f"| img_Hit@10={strat_hit10_imgs[st]}/{n_imgs} | tail_Hit@10={strat_tail_hit10_imgs[st]}/{n_imgs} "
+				f"| median_best_tail_rank={med_tr:.1f}"
+			)
+
+	# ── 2) T2I DETAILED AUDIT ────────────────────────────────────────────────
+	active_t2i = [s for s in t2i_strategies if s in qualitative_results]
+	if active_t2i:
+		ref_t2i = qualitative_results[active_t2i[0]]["t2i"]
+		print("\n" + "=" * 116)
+		print(f"[QUALITATIVE T2I DEBUG AUDIT — {eval_split.upper()} | Top-{t2i_topk} | Strategies: {active_t2i}]")
+		print("=" * 116)
+
+		strat_p1 = {s: 0 for s in active_t2i}
+		strat_r5 = {s: 0 for s in active_t2i}
+		strat_mrr = {s: [] for s in active_t2i}
+
+		for qi, ref in enumerate(ref_t2i, 1):
+			qlbl = ref["query_label"]
+			print(
+				f"\n[T2I Query {qi}/{len(ref_t2i)}] '{qlbl}' "
+				f"(f_train={ref.get('train_freq', '?')}, test_gallery_positives={ref.get('test_gallery_positives', '?')})"
+			)
+			for st in active_t2i:
+				match = next(
+					(x for x in qualitative_results[st]["t2i"] if x["query_label"] == qlbl),
+					None,
+				)
+				if not match:
+					continue
+				hit1 = bool(match["hits"][0]) if match.get("hits") else False
+				top5_hits = match.get("top5_hits", match.get("hits", []))
+				any_hit5 = any(top5_hits[:5])
+				first_r = match.get("first_true_hit_rank")
+				if hit1:
+					strat_p1[st] += 1
+				if any_hit5:
+					strat_r5[st] += 1
+				if first_r is not None and first_r > 0:
+					strat_mrr[st].append(1.0 / first_r)
+				img0 = os.path.basename(match["retrieved_paths"][0]) if match.get("retrieved_paths") else "N/A"
+				sc0 = match["retrieved_scores"][0] if match.get("retrieved_scores") else float("nan")
+				gt0 = match["retrieved_labels"][0] if match.get("retrieved_labels") else []
+				arch0 = (match.get("retrieved_archives") or [""])[0]
+				title0 = (match.get("retrieved_titles") or [""])[0]
+				true_ranks_top5 = match.get("true_hit_ranks_top5", [])
+				print(
+					f"    {st:<14}: {'HIT ' if hit1 else 'MISS'} (s={sc0:+.3f}) | "
+					f"1st_true_rank={str(first_r):<6} | true_pos_ranks[:5]={true_ranks_top5} "
+					f"| top5_hits={sum(top5_hits[:5])}/5 | img={img0}"
+				)
+				if arch0 or title0:
+					print(f"                    archive={arch0} | title={title0[:120]}")
+				print(f"                    retrieved_GT={gt0}")
+				top5_paths = match.get("top5_retrieved_paths", [])
+				top5_scores = match.get("top5_retrieved_scores", [])
+				top5_lbls = match.get("top5_retrieved_labels", [])
+				if len(top5_paths) > 1:
+					nbrs = []
+					for rk_i in range(1, min(3, len(top5_paths))):
+						h_tag = "HIT" if (rk_i < len(top5_hits) and top5_hits[rk_i]) else "miss"
+						sc_i = top5_scores[rk_i] if rk_i < len(top5_scores) else float("nan")
+						lb_i = (top5_lbls[rk_i] if rk_i < len(top5_lbls) else [])[:4]
+						nbrs.append(f"#{rk_i+1}:{h_tag}({sc_i:+.3f})[{', '.join(lb_i)}]")
+					print(f"                    next_top_candidates: " + " | ".join(nbrs))
+
+		n_q = max(len(ref_t2i), 1)
+		print("\n  --- T2I Qualitative Summary ---")
+		for st in active_t2i:
+			mrr = float(np.mean(strat_mrr[st])) if strat_mrr[st] else 0.0
+			print(
+				f"    {st:<14}: P@1={strat_p1[st]}/{n_q} ({100.0*strat_p1[st]/n_q:5.1f}%) "
+				f"| Hit@5={strat_r5[st]}/{n_q} ({100.0*strat_r5[st]/n_q:5.1f}%) | MRR={mrr:.4f}"
+			)
+	print("=" * 116)
 
 def _load_multiseed_quantitative_results(
 	dataset_dir: str,
@@ -750,7 +1046,6 @@ def run_qualitative_retrieval(
 	i2t_samples: List[Dict],
 	t2i_samples: List[str],
 	class_names: List[str],
-	# all_val_image_paths: List[str],
 	val_image_labels: Dict[str, List[str]],
 	preprocess,
 	device: torch.device,
@@ -758,6 +1053,9 @@ def run_qualitative_retrieval(
 	t2i_topk: int = 1,
 	canonical_class_names: List[str] = None,
 	probe_train_freq: Optional[dict] = None,
+	train_label_freq: Optional[Dict[str, int]] = None,
+	val_image_meta: Optional[Dict[str, Dict[str, str]]] = None,
+	temperature: float = 0.07,
 	text_batch_size: int = 256,   # chunk size for text encoding
 	image_batch_size: int = 32,   # chunk size for image encoding
 	verbose: bool = False,
@@ -767,11 +1065,13 @@ def run_qualitative_retrieval(
 
 	is_probe = hasattr(model, 'probe') and hasattr(model, 'clip_model')
 	is_tip = hasattr(model, 'tip_adapter')
+	img_meta = val_image_meta or {}
+	tfreq = train_label_freq or {}
 
 	if is_probe:
 		print(
 			f"[qualitative] Probe detected — using trained W ({model.probe.weight.shape}) "
-			f"as class embeddings instead of encode_text."
+			f"and bias ({model.probe.bias.shape if model.probe.bias is not None else None})."
 		)
 		all_text_embeds = torch.nn.functional.normalize(model.probe.weight.detach().float(), dim=-1).cpu()
 		label_vocab = canonical_class_names if canonical_class_names is not None else class_names
@@ -788,6 +1088,7 @@ def run_qualitative_retrieval(
 				f"(excluded {len(canonical_class_names)-len(active_indices)} zero-freq classes)"
 			)
 		else:
+			active_indices         = None
 			all_text_embeds_active = all_text_embeds
 			label_vocab_active     = label_vocab
 	elif is_tip:
@@ -812,11 +1113,13 @@ def run_qualitative_retrieval(
 			torch.cuda.empty_cache()
 
 		all_text_embeds = torch.cat(all_text_embeds, dim=0)
-		label_vocab = class_names        # raw vocabulary for non-probe
-		all_text_embeds_active = all_text_embeds  # ← no masking for non-probe
-		label_vocab_active = label_vocab      # ← same vocab, no masking
+		label_vocab = class_names
+		all_text_embeds_active = all_text_embeds
+		label_vocab_active = label_vocab
 
-	# I2T — use label_vocab for index→name mapping
+	vocab_to_idx = {name: idx for idx, name in enumerate(label_vocab_active)}
+
+	# ── I2T retrieval + full exact GT / tail-label rank diagnostics ──────────
 	i2t_results = []
 	for sample in i2t_samples:
 		img = Image.open(sample['image_path']).convert('RGB')
@@ -825,26 +1128,53 @@ def run_qualitative_retrieval(
 			img_embed = torch.nn.functional.normalize(model.encode_image(image).float(), dim=-1)
 			if is_tip:
 				sims = model.tip_adapter(img_embed).squeeze(0).cpu()
+			elif is_probe:
+				logits = (model.probe(img_embed) / temperature).squeeze(0).cpu()
+				sims = logits[active_indices] if active_indices is not None else logits
 			else:
-				sims = (img_embed.cpu() @ all_text_embeds_active.T).squeeze(0) # [C_active]
-		topk_idx = sims.topk(i2t_topk).indices.tolist()
-		
+				sims = (img_embed.cpu() @ all_text_embeds_active.T).squeeze(0)  # [C_active]
+
+		order = torch.argsort(sims, descending=True)
+		rank_of_idx = torch.empty_like(order)
+		rank_of_idx[order] = torch.arange(1, len(order) + 1)
+
+		topk_idx = order[:i2t_topk].tolist()
+		top10_idx = order[:min(10, len(order))].tolist()
+		gt_labels = list(sample['all_labels'])
+		tail_labels = list(sample.get('tail_labels', []))
+
+		gt_ranks = {
+			lb: int(rank_of_idx[vocab_to_idx[lb]].item())
+			for lb in gt_labels if lb in vocab_to_idx
+		}
+		tail_ranks = {
+			lb: int(rank_of_idx[vocab_to_idx[lb]].item())
+			for lb in tail_labels if lb in vocab_to_idx
+		}
+		meta = img_meta.get(sample['image_path'], {})
+
 		i2t_results.append(
 			{
 				'image_path':       sample['image_path'],
-				'ground_truth':     sample['all_labels'],
+				'ground_truth':     gt_labels,
+				'tail_labels':      tail_labels,
 				'segment':          sample['segment'],
+				'archive':          meta.get('archive', ''),
+				'title':            meta.get('title', ''),
 				'retrieved_labels': [label_vocab_active[j] for j in topk_idx],
-				'retrieved_scores': [sims[j].item() for j in topk_idx],
+				'retrieved_scores': [float(sims[j].item()) for j in topk_idx],
+				'top10_labels':     [label_vocab_active[j] for j in top10_idx],
+				'top10_scores':     [float(sims[j].item()) for j in top10_idx],
+				'gt_label_ranks':   gt_ranks,
+				'tail_label_ranks': tail_ranks,
+				'best_gt_rank':     min(gt_ranks.values()) if gt_ranks else None,
+				'best_tail_rank':   min(tail_ranks.values()) if tail_ranks else None,
 			}
 		)
 		del image, img_embed
 		torch.cuda.empty_cache()
 
-	# T2I: tail label → top-t2i_topk images from FULL val pool
-	# Encode val images in chunks, accumulate embeddings on CPU,
-	# then do the similarity matmul entirely on CPU to avoid OOM.
-	# For 41K images × 768-dim: ~120 MB on CPU — totally fine.
+	# ── T2I: tail label → full eval gallery retrieval + exact first-hit rank ─
 	all_val_image_paths = list(val_image_labels.keys())
 	all_img_embeds = []   # accumulate on CPU
 	for start in range(0, len(all_val_image_paths), image_batch_size):
@@ -863,13 +1193,11 @@ def run_qualitative_retrieval(
 		del imgs, embs
 		torch.cuda.empty_cache()
 
-	all_img_embeds = torch.cat(all_img_embeds, dim=0)  # [N_val, D] on CPU
-	
-	# Build once before the T2I loop, after all_text_embeds_active is defined
+	all_img_embeds = torch.cat(all_img_embeds, dim=0)  # [N_eval, D] on CPU
+
 	if is_probe or is_tip:
 		label_to_embed_idx = {name: i for i, name in enumerate(label_vocab_active)}
 
-	# Precompute chunked Tip-Adapter logits [N_val, C] on CPU if Tip-Adapter
 	tip_val_logits = None
 	if is_tip:
 		tip_chunks = []
@@ -877,9 +1205,14 @@ def run_qualitative_retrieval(
 			for start in range(0, all_img_embeds.shape[0], 512):
 				chunk_f = all_img_embeds[start : start + 512].to(device)
 				tip_chunks.append(model.tip_adapter(chunk_f).cpu())
-		tip_val_logits = torch.cat(tip_chunks, dim=0)  # [N_val, C]
+		tip_val_logits = torch.cat(tip_chunks, dim=0)  # [N_eval, C]
 
-	# T2I loop
+	# Precompute lowercase label sets per gallery image for fast positive-rank audit
+	gallery_lower_sets = [
+		{lb.lower() for lb in val_image_labels.get(p, [])}
+		for p in all_val_image_paths
+	]
+
 	t2i_results = []
 	for query_label in t2i_samples:
 		if is_tip and query_label in label_to_embed_idx:
@@ -888,7 +1221,7 @@ def run_qualitative_retrieval(
 		elif is_probe:
 			if query_label in label_to_embed_idx:
 				idx = label_to_embed_idx[query_label]
-				txt_embed = all_text_embeds_active[idx].unsqueeze(0)  # [1, D] already normalised
+				txt_embed = all_text_embeds_active[idx].unsqueeze(0)
 			else:
 				print(f"  [probe T2I] '{query_label}' not in active vocab — falling back to ZS text encoder")
 				with torch.no_grad():
@@ -900,22 +1233,40 @@ def run_qualitative_retrieval(
 				token = clip.tokenize([query_label], truncate=True).to(device)
 				txt_embed = torch.nn.functional.normalize(model.encode_text(token).float(), dim=-1).cpu()
 			sims = (txt_embed @ all_img_embeds.T).squeeze(0)
-		topk_idx = sims.topk(t2i_topk).indices.tolist()
+
+		q_low = query_label.lower()
+		order = torch.argsort(sims, descending=True)
+		topk_idx = order[:t2i_topk].tolist()
+		top5_idx = order[:min(5, len(order))].tolist()
+
+		# Compute exact 1-based gallery ranks of all true positive images
+		pos_indices = [i for i, lset in enumerate(gallery_lower_sets) if q_low in lset]
+		if pos_indices:
+			rank_of_img = torch.empty_like(order)
+			rank_of_img[order] = torch.arange(1, len(order) + 1)
+			pos_ranks = sorted(int(rank_of_img[pi].item()) for pi in pos_indices)
+			first_hit_rank = pos_ranks[0]
+		else:
+			pos_ranks = []
+			first_hit_rank = None
+
 		t2i_results.append(
 			{
-				'query_label':      query_label,
-				'retrieved_paths':  [all_val_image_paths[j] for j in topk_idx],
-				'retrieved_scores': [sims[j].item() for j in topk_idx],
-				'retrieved_labels': [
-						val_image_labels.get(all_val_image_paths[j], [])
-						for j in topk_idx
-				],
-				'hits': [
-						query_label.lower() in {
-								l.lower() for l in val_image_labels.get(all_val_image_paths[j], [])
-						}
-						for j in topk_idx
-				],
+				'query_label':            query_label,
+				'train_freq':             int(tfreq[query_label]) if query_label in tfreq else None,
+				'test_gallery_positives': len(pos_indices),
+				'first_true_hit_rank':    first_hit_rank,
+				'true_hit_ranks_top5':    pos_ranks[:5],
+				'retrieved_paths':        [all_val_image_paths[j] for j in topk_idx],
+				'retrieved_scores':       [float(sims[j].item()) for j in topk_idx],
+				'retrieved_labels':       [val_image_labels.get(all_val_image_paths[j], []) for j in topk_idx],
+				'retrieved_archives':     [img_meta.get(all_val_image_paths[j], {}).get('archive', '') for j in topk_idx],
+				'retrieved_titles':       [img_meta.get(all_val_image_paths[j], {}).get('title', '') for j in topk_idx],
+				'hits':                   [q_low in gallery_lower_sets[j] for j in topk_idx],
+				'top5_retrieved_paths':   [all_val_image_paths[j] for j in top5_idx],
+				'top5_retrieved_scores':  [float(sims[j].item()) for j in top5_idx],
+				'top5_retrieved_labels':  [val_image_labels.get(all_val_image_paths[j], []) for j in top5_idx],
+				'top5_hits':              [q_low in gallery_lower_sets[j] for j in top5_idx],
 			}
 		)
 
@@ -1315,8 +1666,10 @@ def run_inference(
 	inference_dir: str,
 	i2t_topk: int = 3,
 	t2i_topk: int = 1,
+	temperature: float = 0.07,
 	eval_split: str = "test",
 	quantitative_only: bool = False,
+	from_qualitative_json: Optional[str] = None,
 	seed: int = 42,
 	column: Optional[str] = None,
 	verbose: bool = True,
@@ -1328,7 +1681,7 @@ def run_inference(
 
 	# list of all available checkpoints in directory of file.pth:
 	available_checkpoints = glob.glob(os.path.join(pth_files_directory, "*.pth"))
-	if not quantitative_only:
+	if not quantitative_only and not from_qualitative_json:
 		assert len(available_checkpoints) > 0, f"No checkpoints found in {pth_files_directory}"
 
 	if verbose and available_checkpoints:
@@ -1358,6 +1711,13 @@ def run_inference(
 			f"[MULTI-SEED {eval_split.upper()}] Aggregated {len(all_results)} methods "
 			f"across {len(seed_files)} seed file(s): {[os.path.basename(s) for s in seed_files]}"
 		)
+		for _metric_name in ("mAP", "Recall"):
+			print_quantitative_debug_report(
+				all_results=all_results,
+				all_results_std=all_results_std,
+				eval_split=eval_split,
+				metric=_metric_name,
+			)
 		viz.plot_quantitative_retrieval(
 			all_results=all_results,
 			all_results_std=all_results_std,
@@ -1372,7 +1732,13 @@ def run_inference(
 			all_results = json.load(f)
 
 		print(f"{len(all_results)} methods: {list(all_results.keys())}")
-
+		for _metric_name in ("mAP", "Recall"):
+			print_quantitative_debug_report(
+				all_results=all_results,
+				all_results_std=None,
+				eval_split=eval_split,
+				metric=_metric_name,
+			)
 		viz.plot_quantitative_retrieval(
 			all_results=all_results,
 			output_dir=inference_dir,
@@ -1385,6 +1751,51 @@ def run_inference(
 
 	if quantitative_only:
 		print(f"[DONE] --quantitative_only enabled; plots saved to {inference_dir}")
+		return
+
+	# Fast CPU-only replot mode from cached qualitative JSON
+	if from_qualitative_json:
+		print(f"\n[CACHE REPLOT] Loading cached qualitative results from: {from_qualitative_json}")
+		with open(from_qualitative_json, "r", encoding="utf-8") as cf:
+			cache_payload = json.load(cf)
+		qualitative_results = cache_payload["qualitative_results"]
+		i2t_strategies = cache_payload["i2t_strategies"]
+		t2i_strategies = cache_payload["t2i_strategies"]
+		train_label_freq = cache_payload.get("train_label_freq", {})
+		print_qualitative_debug_report(
+			qualitative_results=qualitative_results,
+			i2t_strategies=i2t_strategies,
+			t2i_strategies=t2i_strategies,
+			train_label_freq=train_label_freq,
+			eval_split=cache_payload.get("eval_split", eval_split),
+			i2t_topk=i2t_topk,
+			t2i_topk=t2i_topk,
+		)
+		viz.plot_qualitative_retrieval_i2t(
+			results_by_strategy={s: qualitative_results[s] for s in i2t_strategies if s in qualitative_results},
+			output_dir=inference_dir,
+			topk=i2t_topk,
+			verbose=verbose,
+		)
+		viz.plot_qualitative_retrieval_t2i(
+			results_by_strategy={s: qualitative_results[s] for s in t2i_strategies if s in qualitative_results},
+			output_dir=inference_dir,
+			topk=t2i_topk,
+			verbose=verbose,
+		)
+		viz.plot_score_distribution_kde(
+			results_by_strategy={s: qualitative_results[s] for s in i2t_strategies if s in qualitative_results},
+			output_dir=inference_dir,
+			directions=["i2t"],
+			verbose=verbose,
+		)
+		viz.plot_score_distribution_kde(
+			results_by_strategy={s: qualitative_results[s] for s in t2i_strategies if s in qualitative_results},
+			output_dir=inference_dir,
+			directions=["t2i"],
+			verbose=verbose,
+		)
+		print(f"[DONE] Replotted qualitative figures from cache → {inference_dir}")
 		return
 
 	performance_fpath = os.path.join(dataset_dir, "outputs", "performance.json")
@@ -1475,24 +1886,44 @@ def run_inference(
 		seed=seed,
 	)
 
-	# ── Build image_path → canonical labels lookup for T2I ground truth ──────
-	# actual labels, enabling hit/miss coloring in plot_qualitative_retrieval_t2i.
+	# ── Build image_path → canonical labels & metadata lookup + train freqs ──
+	train_csv_path = metadata_csv.replace('.csv', '_train.csv')
+	train_label_freq: Dict[str, int] = {}
+	if os.path.exists(train_csv_path):
+		_df_tr_freq = pd.read_csv(train_csv_path, usecols=[column], on_bad_lines='skip', low_memory=False)
+		for _cell in _df_tr_freq[column].dropna():
+			try:
+				for _lb in ast.literal_eval(_cell):
+					train_label_freq[_lb] = train_label_freq.get(_lb, 0) + 1
+			except Exception:
+				continue
+		del _df_tr_freq
+		print(f"train_label_freq: {len(train_label_freq)} unique canonical labels counted from {train_csv_path}")
+
 	val_image_labels: Dict[str, List[str]] = {}
+	val_image_meta: Dict[str, Dict[str, str]] = {}
 	_df_val_meta = pd.read_csv(
 		eval_csv_path,
 		on_bad_lines='skip',
 		low_memory=False,
 	)
 	print(f"_df_eval_meta ({eval_split}): {type(_df_val_meta)} {_df_val_meta.shape}")
+	has_ds_col = 'dataset' in _df_val_meta.columns
+	has_title_col = 'title' in _df_val_meta.columns
 	for _, _row in _df_val_meta.iterrows():
 		try:
-			val_image_labels[_row['img_path']] = sorted(ast.literal_eval(_row[column]))
+			_p = _row['img_path']
+			val_image_labels[_p] = sorted(ast.literal_eval(_row[column]))
+			val_image_meta[_p] = {
+				'archive': str(_row['dataset']) if has_ds_col and pd.notna(_row['dataset']) else '',
+				'title': str(_row['title']) if has_title_col and pd.notna(_row['title']) else '',
+			}
 		except Exception:
 			continue
 	print(f"eval_image_labels: {type(val_image_labels)} {len(val_image_labels)} images indexed")
 	del _df_val_meta
 
-	# Separate top-K strategies selection I2T
+	# Separate top-K strategies selection (both ranked consistently by primary metric mAP@10)
 	i2t_strategies, i2t_checkpoints = get_top_k_strategies(
 		results_json_path=results_json_path,
 		all_results=all_results if all_results else None,
@@ -1501,11 +1932,10 @@ def run_inference(
 		top_k=3,
 		distribution="rare",
 		metric_key="mAP",
-		k_value=i2t_topk,
+		k_value=10,
 		mode="i2t",
 	)
 
-	# Separate top-K strategies selection T2I
 	t2i_strategies, t2i_checkpoints = get_top_k_strategies(
 		results_json_path=results_json_path,
 		all_results=all_results if all_results else None,
@@ -1514,7 +1944,7 @@ def run_inference(
 		top_k=3,
 		distribution="rare",
 		metric_key="mAP",
-		k_value=t2i_topk,
+		k_value=10,
 		mode="t2i",
 	)
 
@@ -1551,7 +1981,6 @@ def run_inference(
 			i2t_samples=i2t_samples,
 			t2i_samples=t2i_samples,
 			class_names=class_names,
-			# all_val_image_paths=all_val_image_paths,
 			val_image_labels=val_image_labels,
 			preprocess=customized_preprocess,
 			device=device,
@@ -1559,18 +1988,55 @@ def run_inference(
 			t2i_topk=t2i_topk,
 			canonical_class_names=canonical_class_names,  # None for non-probe, correct for probe
 			probe_train_freq=probe_train_freq,
-			text_batch_size=128, # tune down to 128 if ViT-L/14@336px still OOMs
-			image_batch_size=16, # tune down to 16 for 32GB GPUs under memory pressure
+			train_label_freq=train_label_freq,
+			val_image_meta=val_image_meta,
+			temperature=temperature,
+			text_batch_size=128,
+			image_batch_size=32,
 			verbose=verbose,
 		)
 
 		del ft_model, model_dict
 		torch.cuda.empty_cache()
 
-	# print("="*100)
-	# print(f"{len(qualitative_results)} Qualitative Results:")
-	# print(json.dumps(qualitative_results, indent=2, ensure_ascii=False))
-	# print("="*100)
+	# Save full qualitative cache JSON for instant CPU replotting & offline auditing
+	cache_json_path = os.path.join(inference_dir, "qualitative_results_cache.json")
+	cache_payload = {
+		"dataset_dir": dataset_dir,
+		"column": column,
+		"eval_split": eval_split,
+		"seed": seed,
+		"model_architecture": model_architecture,
+		"i2t_topk": i2t_topk,
+		"t2i_topk": t2i_topk,
+		"i2t_strategies": i2t_strategies,
+		"t2i_strategies": t2i_strategies,
+		"i2t_samples": i2t_samples,
+		"t2i_samples": t2i_samples,
+		"train_label_freq": {
+			lb: train_label_freq[lb]
+			for lb in (
+				set(t2i_samples)
+				| {l for s in i2t_samples for l in s.get("all_labels", [])}
+			)
+			if lb in train_label_freq
+		},
+		"qualitative_results": qualitative_results,
+	}
+	with open(cache_json_path, "w", encoding="utf-8") as cf:
+		json.dump(cache_payload, cf, indent=2, ensure_ascii=False)
+	print(f"\n[QUALITATIVE CACHE] Saved → {cache_json_path}")
+
+	# Comprehensive structured qualitative audit report
+	print_qualitative_debug_report(
+		qualitative_results=qualitative_results,
+		i2t_strategies=i2t_strategies,
+		t2i_strategies=t2i_strategies,
+		train_label_freq=train_label_freq,
+		eval_split=eval_split,
+		i2t_topk=i2t_topk,
+		t2i_topk=t2i_topk,
+	)
 
 	# Plot I2T qualitative results (only top-K I2T strategies)
 	viz.plot_qualitative_retrieval_i2t(
@@ -1627,6 +2093,7 @@ def main():
 	parser.add_argument('--sampling', '-s', type=str, default="stratified_random", choices=["stratified_random", "kfold_stratified"], help='Sampling method')
 	parser.add_argument('--eval_split', type=str, default="test", choices=["test", "val"], help='Evaluation split for quantitative & qualitative plots (default: test)')
 	parser.add_argument('--quantitative_only', action='store_true', help='Regenerate quantitative mAP@K / Recall@K plots only (CPU-fast, no model loading)')
+	parser.add_argument('--from_qualitative_json', type=str, default=None, help='Re-print debug audit & re-plot qualitative figures from a cached qualitative_results_cache.json (CPU-fast)')
 	parser.add_argument('--seed', type=int, default=42, help='Seed for qualitative sampling and preferred checkpoint selection')
 	parser.add_argument('--column', type=str, default=None, help='Label column name (auto-detected from -pth_dir if omitted)')
 	parser.add_argument('--verbose', '-v', action='store_true', help='Verbose mode')
@@ -1689,8 +2156,10 @@ def main():
 		inference_dir=INFERENCE_DIRECTORY,
 		i2t_topk=args.i2t_topk,
 		t2i_topk=args.t2i_topk,
+		temperature=args.temperature,
 		eval_split=args.eval_split,
 		quantitative_only=args.quantitative_only,
+		from_qualitative_json=args.from_qualitative_json,
 		seed=args.seed,
 		column=detected_column,
 		verbose=args.verbose,
