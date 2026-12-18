@@ -11,7 +11,7 @@
 #SBATCH --mem=128G
 #SBATCH --partition=gpumedium
 #SBATCH --gres=gpu:gh200:1
-#SBATCH --time=0-06:00:00
+#SBATCH --time=0-01:30:00
 #SBATCH --array=0-2
 
 # how to run:
