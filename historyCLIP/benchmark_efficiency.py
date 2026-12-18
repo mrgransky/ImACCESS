@@ -10,7 +10,7 @@ Measures on the target GPU (e.g., Roihu GH200) for every adaptation strategy:
   4. Inference latency (ms/image) and throughput (images/sec) at BS=1 and BS=64:
      - Unmerged forward pass (as implemented during training/evaluation)
      - Merged-weight forward pass note for linear-reparameterizable methods
-       (LoRA, LoRA+, rsLoRA, DoRA, VeRA -> zero inference overhead once merged into W0!)
+       (LoRA, LoRA+, rsLoRA, DoRA, VeRA, (IA)^3 -> zero inference overhead once merged into W0!)
 
 Usage (Roihu):
     python historyCLIP/benchmark_efficiency.py \
@@ -218,7 +218,8 @@ def main():
 				verbose=False,
 			).to(device)
 		elif st == "tip_adapter_f":
-			# Frozen visual encoder + trainable cache keys (M x d) + alpha/beta/bias
+			# Frozen visual encoder + trainable cache keys (M x d) + trainable scalar logit_bias
+			# (alpha & beta are non-trainable buffers tuned via validation grid search, matching TipAdapterFLinear)
 			cache_keys = nn.Parameter(
 				torch.nn.functional.normalize(torch.randn(args.support_cache_size, embed_dim, device=device), dim=-1)
 			)
@@ -229,11 +230,14 @@ def main():
 			extra_module = nn.Module()
 			extra_module.cache_keys = cache_keys
 			extra_module.register_buffer("cache_vals", cache_vals)
-			extra_module.alpha = nn.Parameter(torch.tensor(1.0, device=device))
-			extra_module.beta = nn.Parameter(torch.tensor(5.5, device=device))
+			extra_module.register_buffer("alpha", torch.tensor(1.0, device=device))
+			extra_module.register_buffer("beta", torch.tensor(5.5, device=device))
 			extra_module.logit_bias = nn.Parameter(torch.tensor(0.0, device=device))
 		else:
 			rk = args.vera_rank if st == "vera" else args.lora_rank
+			# Match multi_label_trainer.py exact target_vision_modules:
+			# (IA)^3 targets attention K, V (in_proj) + post-GELU FFN (c_proj) only (48 scales = 147,456 params)
+			target_vis = ["in_proj", "c_proj"] if st == "ia3" else ["in_proj", "out_proj", "c_fc", "c_proj"]
 			m = get_injected_peft_clip(
 				clip_model=m,
 				method=st,
@@ -242,9 +246,10 @@ def main():
 				dropout=0.0,
 				lora_plus_lambda=4.0 if st == "lora_plus" else None,
 				target_text_modules=[],
+				target_vision_modules=target_vis,
 				verbose=False,
 			).to(device)
-			mergeable = st in ("lora", "lora_plus", "rslora", "dora", "vera")
+			mergeable = st in ("lora", "lora_plus", "rslora", "dora", "vera", "ia3")
 
 		# Count trainable params
 		if extra_module is not None:
@@ -258,8 +263,8 @@ def main():
 		if st == "probe":
 			with torch.no_grad():
 				cached_feats = torch.nn.functional.normalize(m.encode_image(x_train).float(), dim=-1)
-			train_fn = lambda _x: extra_module(cached_feats) / temp
-			infer_fn = lambda x: extra_module(torch.nn.functional.normalize(m.encode_image(x).float(), dim=-1)) / temp
+			train_fn = lambda _x: extra_module(cached_feats)
+			infer_fn = lambda x: extra_module(torch.nn.functional.normalize(m.encode_image(x).float(), dim=-1))
 			train_mod = extra_module
 		elif st == "tip_adapter_f":
 			with torch.no_grad():
