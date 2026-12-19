@@ -1,4 +1,4 @@
-Given an image and its caption, extract **at MOST {k}** most prominent, concrete and visually grounded concepts per modality (text, visual, fused).
+Given an image and its caption, extract **MAXIMUM OF {k}** most prominent, concrete and visually grounded concepts per modality (text, visual, fused).
 
 CONCEPT ELIGIBILITY:
   - Prefer concrete, visually grounded concepts.

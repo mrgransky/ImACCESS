@@ -20,10 +20,11 @@ from nlp_utils import get_enriched_description
 
 # python stage1_mlm_cot.py -i /home/farid/datasets/WW_DATASETs/NATIONAL_ARCHIVE_1900-01-01_1970-12-31/images/348551054.jpg -c "Edwin Pauley Confers on a Train during the U.S. Reparations Tour. Edwin Pauley confers on a train during the U.S. Reparations tour. Military officer is in the group. Edwin Pauley was the U.S. Ambassador on the Allied Reparations Committee from 1945-47." -mlm "Qwen/Qwen3.5-4B" -qb 4 -v
 
-# python stage1_mlm_cot.py -i /home/farid/datasets/WW_DATASETs/WWII_1939-09-01_1945-09-02/images/M4_3reg_hussars_9tank_brig_7jul44.jpg -c "Sherman of 3rd Hussars, 9th Armoured Brigade 7 July 1944. M4 Sherman." -mlm "Qwen/Qwen3.5-4B" -qb 4 -v
+# python stage1_mlm_cot.py -i /home/farid/datasets/WW_DATASETs/WWII_1939-09-01_1945-09-02/images/M4_3reg_hussars_9tank_brig_7jul44.jpg -c "Sherman of 3rd Hussars, 9th Armoured Brigade 7 July 1944. M4 Sherman." -mlm "Qwen/Qwen4-35B-A3B" -qb 4 -v
 
 # csv input:
-# python stage1_mlm_cot.py -csv /home/farid/datasets/WW_DATASETs/SMU_1900-01-01_1970-12-31/test.csv -mlm "Qwen/Qwen3.5-4B" -qb 4 -bs 6 -v
+# python stage1_mlm_cot.py -csv /home/farid/datasets/WW_DATASETs/WWII_1939-09-01_1945-09-02/test.csv -mlm "Qwen/Qwen3.5-4B" -qb 4 -bs 6 -v
+# python stage1_mlm_cot.py -csv /home/farid/datasets/WW_DATASETs/WWII_1939-09-01_1945-09-02/test.csv -mlm "Qwen/Qwen3.5-2B" -bs 6 -v
 
 # with nohup:
 # nohup python -u stage1_mlm_cot.py -csv /home/farid/datasets/WW_DATASETs/SMU_1900-01-01_1970-12-31/metadata_multi_label_multimodal.csv -mlm "Qwen/Qwen3.5-4B" -qb 4 -bs 6 -v > logs/mlm_cot.log 2>&1 &
@@ -1050,7 +1051,7 @@ def get_mlm_cot_labels(
 		print(f"[LOADED] {type(df)} {df.shape} {list(df.columns)}")
 
 	# regenerate enriched_document_description
-	df = get_enriched_description(df=df, check_english=True, verbose=verbose)
+	df = get_enriched_description(df=df, verbose=verbose)
 	if verbose:
 		print(f"[READY] {type(df)} {df.shape} {list(df.columns)} ({time.time() - t0:.2f}s)")
 		print(df.info(verbose=True, memory_usage=True))
@@ -1078,7 +1079,7 @@ def get_mlm_cot_labels(
 	raw_paths = df["img_path"].tolist()
 	raw_descs = df["enriched_document_description"].tolist()
 	chunks = 2 ** 12
-	with ThreadPoolExecutor(max_workers=num_workers) as ex:
+	with concurrent.futures.ThreadPoolExecutor(max_workers=num_workers) as ex:
 		doc_urls    = list(ex.map(_check_url,  raw_urls,  chunksize=chunks))
 		image_paths = list(ex.map(_check_path, raw_paths, chunksize=chunks)) # slow
 		descriptions = list(ex.map(_check_desc, raw_descs, chunksize=chunks))
@@ -1111,7 +1112,7 @@ def get_mlm_cot_labels(
 		print(f"[DEDUP] {len(uniq_inputs)} unique images after deduplication ({len(image_paths)} total)")
 
 	results: List[Optional[List[str]]] = [None] * len(uniq_inputs)
-	with ThreadPoolExecutor(max_workers=num_workers) as ex:
+	with concurrent.futures.ThreadPoolExecutor(max_workers=num_workers) as ex:
 		verified_paths = list(
 			tqdm(
 				ex.map(verify, uniq_inputs), 
@@ -1219,7 +1220,7 @@ def get_mlm_cot_labels(
 		batch_descs = [descriptions[i] if descriptions[i] else "No caption available." for i in batch_indices]
 
 		# Parallel Image Loading
-		with ThreadPoolExecutor(max_workers=num_workers) as ex:
+		with concurrent.futures.ThreadPoolExecutor(max_workers=num_workers) as ex:
 			batch_imgs = list(ex.map(_load_, batch_paths))
 		
 		valid_pairs = [
@@ -1523,7 +1524,7 @@ def main():
 	parser.add_argument("--num_workers", '-nw', type=int, default=8, help="Number of workers for parallel processing")
 	parser.add_argument("--batch_size", '-bs', type=int, default=2, help="Batch size for processing")
 	parser.add_argument("--max_keywords", '-mkw', type=int, default=3, help="Max number of keywords to extract")
-	parser.add_argument("--max_generated_tks", '-mgt', type=int, default=256, help="Max number of generated tokens")
+	parser.add_argument("--max_generated_tks", '-mgt', type=int, default=512, help="Max number of generated tokens")
 	parser.add_argument("--quantization_bits", '-qb', type=int, default=None, help="Quantization bits")
 	parser.add_argument("--prompt_file", '-pf', type=str, default=DEFAULT_PROMPT_FILE, help="Path to the prompt template .txt file")
 	parser.add_argument("--taxonomy", '-tx', type=str, default=DEFAULT_TAXONOMY, help="Controlled vocabularies the extracted concepts must be grounded in")
