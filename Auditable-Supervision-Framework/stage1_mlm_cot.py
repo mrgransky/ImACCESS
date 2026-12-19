@@ -16,6 +16,7 @@ from nlp_utils import get_enriched_description
 # local:
 # one sample:
 # python stage1_mlm_cot.py -i /home/farid/datasets/WW_DATASETs/EUROPEANA_1900-01-01_1970-12-31/images/SLASH76SLASHjlm_item_94084.jpg -c "The Defence. Norwegian refugees in the spring of 1940, on the border in Gäddede. Tasks: Ingvar Holmström, Lund, 1985." -mlm "Qwen/Qwen3.5-4B" -qb 4 -v
+# python stage1_mlm_cot.py -i /home/farid/datasets/WW_DATASETs/EUROPEANA_1900-01-01_1970-12-31/images/SLASH76SLASHjlm_item_94084.jpg -c "The Defence. Norwegian refugees in the spring of 1940, on the border in Gäddede. Tasks: Ingvar Holmström, Lund, 1985." -mlm "Qwen/Qwen3.5-2B" -v
 
 # python stage1_mlm_cot.py -i /home/farid/datasets/WW_DATASETs/NATIONAL_ARCHIVE_1900-01-01_1970-12-31/images/348551054.jpg -c "Edwin Pauley Confers on a Train during the U.S. Reparations Tour. Edwin Pauley confers on a train during the U.S. Reparations tour. Military officer is in the group. Edwin Pauley was the U.S. Ambassador on the Allied Reparations Committee from 1945-47." -mlm "Qwen/Qwen3.5-4B" -qb 4 -v
 
@@ -31,29 +32,23 @@ from nlp_utils import get_enriched_description
 # one sample:
 # $ python stage1_mlm_cot.py -i /scratch/project_2004072/ImACCESS/WW_DATASETs/WWII_1939-09-01_1945-09-02/images/SBC-3_tail_wheel_extended.jpg -c "SBC-3 tail wheel extended. SBC-3 Helldiver tail wheel extended. SBC Helldiver." -mlm "google/gemma-4-26B-A4B-it" -v
 
-PROMPT_TEMPLATE = """Given an image and its caption, extract **at MOST {k}** prominet keywords per modality (image and caption).
-The extracted keywords must be semantically atomic, visually grounded and broad with absolute maximum degree of breadth.
+DEFAULT_PROMPT_FILE = os.path.join(
+	os.path.dirname(os.path.abspath(__file__)),
+	"prompt_template_mlm.txt",
+)
+PROMPT_TEMPLATE = load_prompt_template(DEFAULT_PROMPT_FILE)
 
-Exclude the following types of keywords:
-	- Too generic terms (e.g., 'World War I', 'World War II', 'war photo collection', 'post war era', 'Post-war', 'aftermath of World War II', 'war', 'battlefield').
-	- Temporal references such as dates, times, years, decades or seasonal periods (e.g., 'winter', 'May 12, 1964', 'September 1919', '1950s era').
-	- Quantities, counts, measurements or numerical expressions (e.g., '1 1/2 ton truck', '1 kilovolt', '7.3mm', '3 Dodge trucks').
-	- Identifiers, serial/reference/model numbers, designated specification codes or brands.
-	- Continents, countries, states, provinces, cities, towns, islands or regions.
-	- Nationalities, ethnicities or religions.
-	- Names of people or honorifics (e.g., 'Mr. Terry Duce', 'Allan M. Hardy', 'Dr. Howard Russell'). 
-	- Family relationship terms (e.g., 'mother', 'father', 'son', 'uncle').
-	- Roman numerals, fractions or ordinal numeral keywords.
-	- Image types or characteristics (e.g., 'monochrome picture', 'photographic negative', 'multiple exposure', 'superimposed photograph', 'blurred photo', 'black and white image').
-
-OUTPUT DEFINITIONS:
-	- text_concepts: Keywords derived EXCLUSIVELY from the caption. If caption is empty or "No caption available", text_concepts = [].
-	- visual_concepts: Keywords derived EXCLUSIVELY from the pixel data. OCR, watermarks, or text overlays are not allowed.
-	- fused_concepts: Keywords inferred JOINTLY from BOTH textal and visual modalities. If the modalities are fundamentally disjoint, fused_concepts = [] without forcing a fusion.
-
-Return ONLY valid and parsable JSON: {{"text_concepts": [], "visual_concepts": [], "fused_concepts": []}}.
-
-Caption: '{caption}'"""
+# Controlled vocabularies the extracted concepts must be grounded in.
+# Override per dataset/domain via --taxonomy.
+DEFAULT_TAXONOMY = (
+	'  - Getty Art & Architecture Thesaurus (AAT), for cultural-heritage concepts: '
+	'"<preferred_label> [aat:<concept_id>]" (e.g., "soldiers [aat:300163903]")\n'
+	'  - Iconclass, for cultural-heritage and art-historical concepts: '
+	'"<preferred_label> [iconclass:<notation>]" (e.g., "warfare [iconclass:45]")\n'
+	'  - WordNet 3.0, for general object/action/occupation concepts '
+	'(the primary vocabulary for ImageNet-style datasets): '
+	'"<lemma> [wn:<synset_id>]" (e.g., "soldier [wn:soldier.n.01]", "rifle [wn:rifle.n.01]")'
+)
 
 def _check_path(p):
 	if isinstance(p, str) and os.path.exists(p):
@@ -139,22 +134,25 @@ def load_jsonl_state(
 def _load_mlm_(
 	model_id: str,
 	quantization_bits: Optional[int] = None,  # None => no quantization; 4 or 8 => quantize
+	inference_overhead: float = 1.1,
 	force_multi_gpu: bool = False,
 	verbose: bool = False,
 ) -> Tuple[tfs.PreTrainedTokenizerBase, torch.nn.Module]:
 	"""
 	Load a Multimodal-Language Model (MLM) with optimal settings.
 	
-	Implements intelligent device strategy:
+	Implements intelligent device strategy (aligned with _load_llm_ and _load_vlm_):
 	1. For small models (<20GB): Single GPU for speed
 	2. For large models (>=20GB): Multi-GPU distribution
 	3. Adaptive VRAM buffering based on GPU size
 	4. Quantization-aware memory allocation
-	5. Avoids disk offloading at all costs
+	5. Model-aware attention & dtype selection with automatic fallback
+	6. Avoids disk offloading at all costs
 	
 	Args:
 		model_id: HuggingFace model identifier
 		quantization_bits: None (no quant), or 4 / 8 for bitsandbytes quantization
+		inference_overhead: Multiplicative VRAM overhead factor (default: 1.1)
 		force_multi_gpu: Force multi-GPU distribution (for large models)
 		verbose: Enable verbose logging
 	
@@ -165,7 +163,7 @@ def _load_mlm_(
 		raise ValueError(f"quantization_bits must be None, 4, or 8 (got {quantization_bits})")
 	if verbose:
 		print(f"\n{'='*110}")
-		print(f"[MODEL] Loading {model_id} on cache_dir: {cache_directory.get(USER)}")
+		print(f"[MODEL] Loading {model_id} on cache_dir: {cache_directory}")
 
 	# ========== Version and CUDA info ==========
 	n_gpus = torch.cuda.device_count() if torch.cuda.is_available() else 0
@@ -186,13 +184,33 @@ def _load_mlm_(
 	try:
 		if verbose:
 			print(f"[INFO] Logging in to HuggingFace Hub...")
-		huggingface_hub.login(token=hf_tk)
+		hf_token = os.getenv("HUGGINGFACE_TOKEN")
+		if hf_token:
+			huggingface_hub.login(token=hf_token)
+		elif verbose:
+			print("[INFO] HUGGINGFACE_TOKEN not set — proceeding without Hub login.")
 	except Exception as e:
 		print(f"<!> Failed to login to HuggingFace Hub: {e}")
 		raise e
 	
 	# ========== Load config ==========
 	config = tfs.AutoConfig.from_pretrained(model_id, trust_remote_code=True)
+	# ROCm: Disable grouped_mm for MoE models on AMD GPUs
+	if getattr(torch.version, "hip", None) is not None:
+		config._experts_implementation = "eager"
+		if hasattr(config, "text_config") and config.text_config is not None:
+			config.text_config._experts_implementation = "eager"
+
+	# FP8 support (guard against None layer_overrides)
+	q_cfg = getattr(config, "quantization_config", None)
+	if q_cfg is not None:
+		if isinstance(q_cfg, dict):
+			if q_cfg.get("layer_overrides") is None:
+				q_cfg["layer_overrides"] = {}
+		elif hasattr(q_cfg, "layer_overrides"):
+			if q_cfg.layer_overrides is None:
+				q_cfg.layer_overrides = {}
+
 	if verbose:
 		print(f"[INFO] {model_id}")
 		print(config)
@@ -211,14 +229,13 @@ def _load_mlm_(
 		
 		# For custom models requiring trust_remote_code=True, find the correct Auto class
 		auto_map = getattr(config, "auto_map", {})
-		if "AutoModelForCausalLM" in auto_map:
-			model_cls = tfs.AutoModelForCausalLM
-		elif "AutoModelForImageTextToText" in auto_map:
+		if "AutoModelForImageTextToText" in auto_map:
 			model_cls = getattr(tfs, "AutoModelForImageTextToText", tfs.AutoModelForCausalLM)
+		elif "AutoModelForCausalLM" in auto_map:
+			model_cls = tfs.AutoModelForCausalLM
 		elif "AutoModel" in auto_map:
 			model_cls = tfs.AutoModel
 		else:
-			# Default fallback for generative models
 			if verbose:
 				print(f"[WARN] No specific auto_map found. Defaulting to AutoModelForCausalLM.")
 			model_cls = tfs.AutoModelForCausalLM
@@ -226,47 +243,8 @@ def _load_mlm_(
 	if verbose:
 		print(f"[INFO] Using model class: {model_cls.__name__}")
 
-	dtype = torch.bfloat16 if torch.cuda.is_available() and torch.cuda.is_bf16_supported() else torch.float16
-	if verbose:
-		print(f"[INFO] {model_id} Dtype selection: {dtype}")
-	
-	# ========== Optimal attention implementation ==========
-	def _optimal_attn_impl() -> str:
-		if not torch.cuda.is_available():
-			return "eager"
-		
-		# model config for FlashAttention dimension limits
-		max_head_dim = getattr(config, "head_dim", 0)
-		if hasattr(config, "text_config"):
-			max_head_dim = max(max_head_dim, getattr(config.text_config, "head_dim", 0))
-			max_head_dim = max(max_head_dim, getattr(config.text_config, "global_head_dim", 0))
-
-		major, minor = torch.cuda.get_device_capability()
-		compute_cap = major + minor / 10
-		
-		if compute_cap >= 8.0:
-			# Only use Flash Attention 2 if the head dimensions are supported
-			if max_head_dim <= 256:
-				try:
-					import flash_attn
-					if verbose: print(f"[INFO] Flash Attention 2 available (compute {compute_cap})")
-					return "flash_attention_2"
-				except ImportError:
-					if verbose: print(f"[WARN] Flash Attention 2 not installed")
-			else:
-				if verbose: print(f"[INFO] Bypassing Flash Attention 2: max head_dim ({max_head_dim}) > 256")
-		
-		# Fallback to SDPA (which handles >256 dimensions automatically)
-		if compute_cap >= 7.0 and torch.__version__ >= "2.0.0":
-			if verbose: print(f"[INFO] Using SDPA attention (compute {compute_cap}, PyTorch {torch.__version__})")
-			return "sdpa"		
-		
-		return "eager"
-
-	attn_impl = _optimal_attn_impl()
-
-	if verbose:
-		print(f"[INFO] {model_id} Attention implementation: {attn_impl}")
+	# ========== Model-aware attention & dtype (from utils.get_model_kwargs) ==========
+	attention, dtype = get_model_kwargs(model_cls=model_cls, verbose=verbose)
 	
 	# ========== Quantization config ==========
 	quantization_config = None
@@ -281,7 +259,7 @@ def _load_mlm_(
 			quantization_config = tfs.BitsAndBytesConfig(
 				load_in_4bit=True,
 				bnb_4bit_quant_type="nf4",
-				bnb_4bit_compute_dtype=torch.bfloat16,
+				bnb_4bit_compute_dtype=dtype,
 				bnb_4bit_use_double_quant=True,
 			)
 		else:
@@ -294,7 +272,8 @@ def _load_mlm_(
 	processor = tfs.AutoProcessor.from_pretrained(
 		model_id,
 		trust_remote_code=True,
-		cache_dir=cache_directory[USER],
+		cache_dir=str(cache_directory),
+		token=hf_token,
 		quantization_config=quantization_config,
 	)
 	if verbose:
@@ -310,41 +289,48 @@ def _load_mlm_(
 	if hasattr(tokenizer, "padding_side") and tokenizer.padding_side is not None:
 		tokenizer.padding_side = "left"
 
-	@functools.lru_cache(maxsize=8)
 	def get_estimated_gb_size(model_id: str) -> float:
 		try:
-			info = huggingface_hub.model_info(model_id, token=hf_tk, files_metadata=True)
+			info = huggingface_hub.model_info(model_id, token=hf_token, files_metadata=True)
 		except Exception as e:
 			raise ValueError(f"Failed to fetch model info for {model_id}: {e}")
-		
-		param_count = None
-		disk_bytes = 0
-		# 1. Try safetensors metadata (parameter count) - MOST ACCURATE
-		if hasattr(info, "safetensors") and info.safetensors:
-				safet = info.safetensors
-				if isinstance(safet, dict):
-						param_count = safet.get("total")
-				elif hasattr(safet, "total"):
-						param_count = safet.total
-		if param_count:
-				# 2 bytes per param for fp16/bf16 + 15% overhead for KV cache/activations
-				est_bytes = param_count * 2.0 * 1.15
-				return est_bytes / (1024 ** 3)
-		# 2. Fallback: Sum actual file sizes (Filtering out quantized/variant files)
-		if info.siblings:
-				valid_files = [
-						s for s in info.siblings 
-						if s.size and (s.rfilename.endswith(".safetensors") or s.rfilename.endswith(".bin"))
-						# Exclude quantized or alternative formats to avoid double counting
-						and not any(x in s.rfilename.lower() for x in ['int8', 'int4', 'fp8', 'gguf', 'onnx', 'awq', 'gptq'])
-				]
-				if valid_files:
-						disk_bytes = sum(s.size for s in valid_files)
-						
-		if disk_bytes > 0:
-			return (disk_bytes * 1.05) / (1024 ** 3)
 
-		raise ValueError(f"No usable size info for {model_id}.")
+		disk_bytes = 0
+		param_count = None
+
+		# 1. Sum actual file sizes (most reliable when available; exclude alternate quant formats)
+		if info.siblings:
+			valid_files = [
+				s for s in info.siblings
+				if s.size and (s.rfilename.endswith(".safetensors") or s.rfilename.endswith(".bin"))
+				and not any(x in s.rfilename.lower() for x in ['int8', 'int4', 'fp8', 'gguf', 'onnx', 'awq', 'gptq'])
+			]
+			if not valid_files:
+				valid_files = [
+					s for s in info.siblings
+					if s.size and (s.rfilename.endswith(".safetensors") or s.rfilename.endswith(".bin"))
+				]
+			disk_bytes = sum(s.size for s in valid_files)
+
+		# 2. Try safetensors metadata (parameter count)
+		if hasattr(info, "safetensors") and info.safetensors:
+			safet = info.safetensors
+			if isinstance(safet, dict):
+				param_count = safet.get("total")
+			elif hasattr(safet, "total"):
+				param_count = safet.total
+
+		# 3. Choose best source and apply realistic multiplier (matches _load_llm_ and _load_vlm_)
+		if disk_bytes > 0:
+			return (disk_bytes * 1.01) / (1024 ** 3)
+
+		if param_count:
+			return (param_count * 2.0 * 1.22) / (1024 ** 3)
+
+		raise ValueError(
+			f"No usable size info for {model_id}. "
+			"No file sizes, parameter count, or safetensors metadata available."
+		)
 
 	estimated_size_gb = get_estimated_gb_size(model_id)
 	
@@ -367,10 +353,10 @@ def _load_mlm_(
 			gpu_vram.append(vram_gb)
 			total_vram_available += vram_gb
 		
-		# ADAPTIVE BUFFER: Scale based on GPU size
-		if gpu_vram[0] < 10: vram_buffer_gb = 0.7
+		# ADAPTIVE BUFFER: Scale based on GPU size (matches _load_llm_ and _load_vlm_)
+		if gpu_vram[0] < 10: vram_buffer_gb = 0.5
 		elif gpu_vram[0] < 20: vram_buffer_gb = 2.0
-		else: vram_buffer_gb = 3.5
+		else: vram_buffer_gb = 3.0
 
 		if verbose:
 			print(f"[INFO] VRAM buffer: {vram_buffer_gb:.2f} GB")
@@ -393,15 +379,12 @@ def _load_mlm_(
 				print(f"[INFO] Adjusted size for {quantization_bits}-bit quantization: {adjusted_size:.1f} GB")
 		
 		# ========== PRE-FLIGHT VRAM VALIDATION ==========
-		# Account for overhead: model weights + activations + gradients + overhead
-		# Rule of thumb: need X.Xx model size for inference (2x for training)
-		INFERENCE_OVERHEAD_MULTIPLIER = 1.2
-		required_vram = adjusted_size * INFERENCE_OVERHEAD_MULTIPLIER
+		required_vram = adjusted_size * inference_overhead
 		usable_vram = total_vram_available - (n_gpus * vram_buffer_gb)
 
 		if verbose:
 			print(f"\n[VRAM CHECK] Pre-flight validation:")
-			print(f"\t• Estimated Model size (fp16): {adjusted_size:.2f} GB (with {INFERENCE_OVERHEAD_MULTIPLIER}x overhead): {required_vram:.2f} GB")
+			print(f"\t• Estimated Model size (fp16): {adjusted_size:.2f} GB (with {inference_overhead}x overhead): {required_vram:.2f} GB")
 			print(f"\t• Available VRAM (total):      {total_vram_available:.2f} GB")
 			print(f"\t• Available VRAM (usable):     {usable_vram:.2f} GB ({n_gpus}x GPU(s), {vram_buffer_gb:.2f} GB buffer per GPU)")
 
@@ -421,7 +404,7 @@ def _load_mlm_(
 				print("\n1. ✅ ENABLE QUANTIZATION (Recommended):")
 				print("   quantization_bits=8")
 				quant8_size = estimated_size_gb * 0.5
-				quant8_required = quant8_size * INFERENCE_OVERHEAD_MULTIPLIER
+				quant8_required = quant8_size * inference_overhead
 				quant8_fits = "✅ YES" if quant8_required < usable_vram else "❌ NO, try 4-bit"
 				print(f"   → Reduces size to ~{quant8_size:.1f} GB")
 				print(f"   → Required VRAM: ~{quant8_required:.1f} GB")
@@ -430,7 +413,7 @@ def _load_mlm_(
 				print("\n2. ⚠️  ENABLE 4-BIT QUANTIZATION (More aggressive):")
 				print("   quantization_bits=4")
 				quant4_size = estimated_size_gb * 0.25
-				quant4_required = quant4_size * INFERENCE_OVERHEAD_MULTIPLIER
+				quant4_required = quant4_size * inference_overhead
 				print(f"   → Reduces size to ~{quant4_size:.1f} GB")
 				print(f"   → Required VRAM: ~{quant4_required:.1f} GB")
 				print(f"   → Will fit: ✅ YES")
@@ -439,7 +422,7 @@ def _load_mlm_(
 					print("\n1. ⚠️  TRY 4-BIT QUANTIZATION:")
 					print("   quantization_bits=4")
 					quant4_size = estimated_size_gb * 0.25
-					quant4_required = quant4_size * INFERENCE_OVERHEAD_MULTIPLIER
+					quant4_required = quant4_size * inference_overhead
 					print(f"   → Reduces size to ~{quant4_size:.1f} GB")
 					print(f"   → Required VRAM: ~{quant4_required:.1f} GB")
 				
@@ -471,8 +454,8 @@ def _load_mlm_(
 
 		use_single_gpu = (
 			not force_multi_gpu and
-			not is_large_model and  # Don't use single GPU for large models
-			adjusted_size < single_gpu_capacity * 0.8 and  # 80% safety margin
+			not is_large_model and
+			adjusted_size < single_gpu_capacity * 0.8 and
 			(n_gpus == 1 or adjusted_size < 20)
 		)
 		
@@ -482,7 +465,6 @@ def _load_mlm_(
 		else:
 			# Multi-GPU distribution [Model Parallelism]
 			for i in range(n_gpus):
-				# Smaller buffer on secondary GPUs
 				if gpu_vram[i] < 10:
 					buffer = vram_buffer_gb if i == 0 else 0.5
 				else:
@@ -494,7 +476,13 @@ def _load_mlm_(
 				max_memory[i] = f"{max(1, gpu_vram[i] - buffer):.0f}GB"
 			
 			total_usable = sum(float(v.replace('GB', '')) for v in max_memory.values())
-			strategy_desc = f"{model_id} is too large ({adjusted_size:.2f} GB + {INFERENCE_OVERHEAD_MULTIPLIER:.1f}x overhead = {required_vram:.2f} GB) to fit in a single GPU ({single_gpu_capacity:.2f} GB) => Multi-GPU [Model Parallelism] ({n_gpus} Available GPUs, {total_usable:.0f}GB total)"
+			strategy_desc = (
+				f"{model_id} is too large ({adjusted_size:.2f} GB "
+				f"+ {inference_overhead}x overhead = "
+				f"{required_vram:.2f} GB) to fit in a single GPU "
+				f"({single_gpu_capacity:.2f} GB) => Multi-GPU [Model Parallelism] "
+				f"({n_gpus} Available GPUs, {total_usable:.0f}GB total)"
+			)
 			
 			if verbose:
 				print(f"[INFO] Using multi-GPU strategy:")
@@ -511,41 +499,52 @@ def _load_mlm_(
 	if verbose:
 		print(f"\n[INFO] {strategy_desc}")
 		if max_memory:
-			print(f"Max memory per GPU:")
-			for gpu_id, limit in max_memory.items():
-				print(f"\tGPU {gpu_id}: {limit}")
+			print(f"Max memory per GPU: {max_memory}")
 	
 	# ========== Base Model Loading Kwargs ==========
-	base_model_kwargs: Dict[str, Any] = {
+	model_kwargs: Dict[str, Any] = {
+		"config": config,
 		"low_cpu_mem_usage": True,
 		"trust_remote_code": True,
-		"cache_dir": cache_directory[USER],
-		"attn_implementation": attn_impl,
+		"token": hf_token,
+		"cache_dir": str(cache_directory),
+		"attn_implementation": attention,
 		"dtype": dtype,
 	}
 	
 	if quantization_bits is not None:
-		base_model_kwargs["quantization_config"] = quantization_config
+		model_kwargs["quantization_config"] = quantization_config
 	
-	# ========== Load Model ==========
+	if n_gpus > 0:
+		model_kwargs.update(device_map="auto", max_memory=max_memory)
+
+	if verbose:
+		print(f"\n[LOADING] {model_id}")
+		print(f"{pprint.pformat(model_kwargs)}\n")
+
+	# ========== Load Model with Attention Fallback ==========
 	model = None
-	try:
-		if n_gpus > 0:
-			model = model_cls.from_pretrained(
-				model_id,
-				**base_model_kwargs,
-				device_map="auto",
-				max_memory=max_memory,
-			)
-		else:
-			model = model_cls.from_pretrained(
-				model_id,
-				**base_model_kwargs,
-			)	
-	except Exception as e:
-		if verbose:
-			print(f"[ERROR] Failed to load model: {e}")
-		raise e
+	while True:
+		try:
+			curr_attn = model_kwargs.get("attn_implementation")
+			config._attn_implementation = curr_attn
+			if hasattr(config, "text_config") and config.text_config is not None:
+				config.text_config._attn_implementation = curr_attn
+
+			model = model_cls.from_pretrained(model_id, **model_kwargs)
+			break
+		except (ImportError, ValueError) as e:
+			err_text = str(e).lower()
+			curr_attn = model_kwargs.get("attn_implementation")
+			if any(term in err_text for term in ["kernel", "flash", "attn"]) and curr_attn != "eager":
+				fallback = "sdpa" if curr_attn == "flash_attention_2" else "eager"
+				if verbose:
+					print(f"\n[WARN] Failed with attn_implementation='{curr_attn}'. Retrying with '{fallback}'...")
+				model_kwargs["attn_implementation"] = fallback
+			else:
+				if verbose:
+					print(f"[ERROR] Failed to load {model_id}\n{e}")
+				raise e
 	
 	model.eval()
 	
@@ -868,6 +867,7 @@ def get_mlm_cot_labels_single(
 	caption: str,
 	img_resized_shape: int = 512,
 	quantization_bits: Optional[int]=None,
+	taxonomy: str = DEFAULT_TAXONOMY,
 	verbose: bool = False,
 ):
 	# ========== Load image ==========
@@ -946,7 +946,7 @@ def get_mlm_cot_labels_single(
 		{
 			"role": "user",
 			"content": [
-				{"type": "text", "text": PROMPT_TEMPLATE.format(caption=caption, k=max_kws)},
+				{"type": "text", "text": PROMPT_TEMPLATE.format(caption=caption, k=max_kws, taxonomy=taxonomy)},
 				{"type": "image", "image": img},
 			],
 		}
@@ -1018,6 +1018,7 @@ def get_mlm_cot_labels(
 	mem_allocated_th: int = 80,  # Allocated memory threshold
 	do_dedup: bool=True,
 	quantization_bits: Optional[int]=None,
+	taxonomy: str = DEFAULT_TAXONOMY,
 	verbose: bool=False,
 ):
 	t0 = time.time()
@@ -1242,7 +1243,7 @@ def get_mlm_cot_labels(
 				{
 					"role": "user",
 					"content": [
-						{"type": "text", "text": PROMPT_TEMPLATE.format(caption=desc, k=max_kws)},
+						{"type": "text", "text": PROMPT_TEMPLATE.format(caption=desc, k=max_kws, taxonomy=taxonomy)},
 						{"type": "image", "image": img},
 					],
 				}
@@ -1374,7 +1375,7 @@ def get_mlm_cot_labels(
 					{
 						"role": "user",
 						"content": [
-							{"type": "text", "text": PROMPT_TEMPLATE.format(caption=desc, k=max_kws)},
+							{"type": "text", "text": PROMPT_TEMPLATE.format(caption=desc, k=max_kws, taxonomy=taxonomy)},
 							{"type": "image", "image": img},
 						],
 					}
@@ -1522,11 +1523,16 @@ def main():
 	parser.add_argument("--num_workers", '-nw', type=int, default=8, help="Number of workers for parallel processing")
 	parser.add_argument("--batch_size", '-bs', type=int, default=2, help="Batch size for processing")
 	parser.add_argument("--max_keywords", '-mkw', type=int, default=3, help="Max number of keywords to extract")
-	parser.add_argument("--max_generated_tks", '-mgt', type=int, default=164, help="Max number of generated tokens")
+	parser.add_argument("--max_generated_tks", '-mgt', type=int, default=256, help="Max number of generated tokens")
 	parser.add_argument("--quantization_bits", '-qb', type=int, default=None, help="Quantization bits")
+	parser.add_argument("--prompt_file", '-pf', type=str, default=DEFAULT_PROMPT_FILE, help="Path to the prompt template .txt file")
+	parser.add_argument("--taxonomy", '-tx', type=str, default=DEFAULT_TAXONOMY, help="Controlled vocabularies the extracted concepts must be grounded in")
 	parser.add_argument("--verbose", '-v', action='store_true', help="Verbose output")
 
 	args = parser.parse_args()
+	if args.prompt_file != DEFAULT_PROMPT_FILE:
+		global PROMPT_TEMPLATE
+		PROMPT_TEMPLATE = load_prompt_template(args.prompt_file)
 	set_seeds(seed=42)
 	args.device = torch.device(args.device)
 	args.num_workers = min(args.num_workers, os.cpu_count())
@@ -1544,6 +1550,7 @@ def main():
 			img_resized_shape=1024,
 			max_generated_tks=args.max_generated_tks,
 			quantization_bits=args.quantization_bits,
+			taxonomy=args.taxonomy,
 			verbose=args.verbose,
 		)
 	else:
@@ -1557,6 +1564,7 @@ def main():
 			max_kws=args.max_keywords,
 			max_generated_tks=args.max_generated_tks,
 			quantization_bits=args.quantization_bits,
+			taxonomy=args.taxonomy,
 			verbose=args.verbose,
 		)
 

@@ -683,7 +683,7 @@ def cluster_and_save_priors(
 					model_id,
 					device=device,
 					trust_remote_code=True,
-					cache_folder=cache_directory[os.getenv('USER')],
+					cache_folder=str(cache_directory),
 					token=os.getenv("HUGGINGFACE_TOKEN"),
 			).to(device)
 			print(f"[BRIDGE][STEP 3] Model loaded in {time.time()-t_enc:.1f}s")
@@ -823,7 +823,7 @@ def cluster_and_save_priors(
 			model_id,
 			device=device,
 			trust_remote_code=True,
-			cache_folder=cache_directory[os.getenv('USER')],
+			cache_folder=str(cache_directory),
 			token=os.getenv("HUGGINGFACE_TOKEN"),
 		).to(device)
 		print(f"[BRIDGE][STEP 6] Model loaded.")

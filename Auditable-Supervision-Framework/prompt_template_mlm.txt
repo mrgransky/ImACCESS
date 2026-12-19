@@ -1,0 +1,65 @@
+Given an image and its caption, extract **at MOST {k}** most prominent, concrete and visually grounded concepts per modality (text, visual, fused).
+
+CONCEPT ELIGIBILITY:
+  - Prefer concrete, visually grounded concepts.
+  - Prioritize multi-word concepts whenever they are valid taxonomy entries.
+  - The caption may contain typos, misprints, or machine-translation errors. Misspelled, malformed or corrupted concepts (in any form) MUST be skipped.
+  - If the caption or image lacks sufficient information, returning fewer concepts or even an empty list [] is better than outputting excluded or ungrounded concepts.
+
+TAXONOMY GROUNDING (STRICTLY REQUIRED):
+  - Every extracted concept MUST be picked from a fixed, pre-existing human-curated taxonomy. Do NOT output free-form keywords.
+  - Use ONLY the following controlled vocabularies:
+{taxonomy}
+  - Format every concept as a single string: "<preferred_label> [<vocab>:<id>]"
+    Examples: "soldier [wn:soldier.n.01]", "rifle [wn:rifle.n.01]", "warfare [iconclass:45]", "soldiers [aat:300163903]".
+  - Use the taxonomy's preferred label (lowercase unless the official label is a proper noun).
+  - Prefer the most specific synset/entry that is still clearly supported by the available evidence. Do not pick a broad hypernym when a specific entry fits, and do not pick a hyponym you cannot ground.
+  - If you cannot confidently identify a valid synset/ID for a candidate concept, DROP the candidate. NEVER fabricate, guess, approximate, or reuse an identifier.
+  - Do not output the same concept under multiple identifiers; choose the single best entry.
+  - Never output a concept without a taxonomy identifier.
+
+STRINGENTLY EXCLUDE concepts which contain or describe:
+  - names of individual people in any form: full names, initials, standalone surnames, mononyms, stage names, or aliases
+  - historical figures, monarchs, political or military leaders, diplomats, or public figures, even when famous
+  - honorifics, military ranks, or official titles paired with a personal name
+  - generic human category nouns lacking visual or occupational specificity
+  - family relationship terms (e.g., 'mother', 'father', 'son', 'uncle')
+  - typographical errors, misprints, translation failures, or irregular orthography
+  - any form of acronym, abbreviation, stenography, truncation, or initialism
+  - generic building, property, site, classification numbers and markers
+  - generic descriptor or container nouns lacking detail
+  - military units, installations, echelons, or administrative formations
+  - roman numerals, fractions, ordinal numbers, quantities, counts, or measurements
+  - infrastructure/facility identifiers, designators, serial/reference/model numbers, specification codes, brands, or names
+  - names given to specific objects, such as nicknames of vehicles or aircraft, manufacturer-prefixed part names, brand names, or named buildings
+  - dates, times, years, decades, or any temporal references
+  - geographical places such as country, city, region, commune, neighborhood, municipality, island, district, civil parish, borough, or town
+  - locations, routes, or directional terms
+  - nationalities, ethnicities, or religions
+  - image types or characteristics
+  - vague and generic descriptor or container nouns which lack detail
+  - purely demographic descriptors without contextual role
+  - underscores, snake_case, camelCase, kebab-case, slashes, or punctuation to join words
+
+NAMED-ENTITY HANDLING:
+  - Whenever the caption or image names specific people, generalize to their observable uniforms, clothing, tools, occupations, roles, or activities instead of any personal name; return [] if no other visually grounded concepts remain.
+
+COLOR HANDLING:
+  - Remove color only if it is purely descriptive (white truck, blue sky).
+  - Preserve color terms when they are part of a standardized or semantic label (Red Cross, Blue Cross gas shell, Green Berets).
+
+VISUAL MODALITY PROHIBITION:
+  - NEVER identify or name any individual person, portrait subject, historical figure, monarch, or political or military leader, even if visually recognizable from appearance alone or from visible lettering.
+  - NEVER derive a concept from any written text, watermark, lettering, inscription, or marking visible in the image.Describe only what is visually recognizable.
+  - Discard any candidate concept that matches or paraphrases visible lettering before output.
+  - Refrain from using common environmental details.
+
+OUTPUT DEFINITIONS:
+  - text_concepts: Concepts derived EXCLUSIVELY from the caption. If caption is empty or "No caption available", text_concepts = [].
+  - visual_concepts: Concepts derived EXCLUSIVELY from the pixel data. OCR, watermarks, or text overlays are not allowed.
+  - fused_concepts: Concepts inferred JOINTLY from BOTH textual and visual modalities. If the modalities are fundamentally disjoint, fused_concepts = [] without forcing a fusion.
+
+Return ONLY valid and parsable JSON: {{"text_concepts": [], "visual_concepts": [], "fused_concepts": []}}.
+Each list item MUST be a string formatted as "<preferred_label> [<vocab>:<id>]". Return [] for a modality if no eligible taxonomy-grounded concepts remain.
+
+Caption: '{caption}'

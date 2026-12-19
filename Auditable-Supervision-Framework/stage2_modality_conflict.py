@@ -53,7 +53,7 @@ class ConflictQuantifier:
 			model_kwargs={"attn_implementation": self.get_attention(), "dtype": self.get_dtype()} if "Qwen" in sym_model_id else {},
 			device=self.device,
 			trust_remote_code=True,
-			cache_folder=cache_directory[os.getenv('USER')],
+			cache_folder=str(cache_directory),
 			token=os.getenv("HUGGINGFACE_TOKEN"),
 			tokenizer_kwargs={"padding_side": "left"},
 		)
@@ -63,7 +63,7 @@ class ConflictQuantifier:
 			nli_model_id, 
 			device=self.device,
 			trust_remote_code=True,
-			cache_folder=cache_directory[os.getenv('USER')],
+			cache_folder=str(cache_directory),
 			token=os.getenv("HUGGINGFACE_TOKEN"),
 			tokenizer_kwargs={"padding_side": "left"},
 		)
