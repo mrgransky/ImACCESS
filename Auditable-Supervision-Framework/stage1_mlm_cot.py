@@ -40,15 +40,20 @@ DEFAULT_PROMPT_FILE = os.path.join(
 PROMPT_TEMPLATE = load_prompt_template(DEFAULT_PROMPT_FILE)
 
 # Controlled vocabularies the extracted concepts must be grounded in.
-# Override per dataset/domain via --taxonomy.
+# Order = routing precedence. Override per dataset/domain via --taxonomy.
+# NOTE: only use example IDs verified against the dumps.
 DEFAULT_TAXONOMY = (
-	'  - Getty Art & Architecture Thesaurus (AAT), for cultural-heritage concepts: '
-	'"<preferred_label> [aat:<concept_id>]" (e.g., "soldiers [aat:300185678]")\n'
-	'  - Iconclass, for cultural-heritage and art-historical concepts: '
-	'"<preferred_label> [iconclass:<notation>]" (e.g., "warfare [iconclass:45]")\n'
-	'  - WordNet 3.0, for general object/action/occupation concepts '
-	'(the primary vocabulary for ImageNet-style datasets): '
-	'"<lemma> [wn:<synset_id>]" (e.g., "soldier [wn:soldier.n.01]", "rifle [wn:rifle.n.01]")'
+	'  - WordNet 3.0 (NLTK synset names), for generic objects, actions, and occupations: '
+	'"<lemma> [wn:<synset_name>]", where <lemma> is one of the synset\'s lemmas with '
+	'underscores replaced by spaces (e.g., "tank [wn:tank.n.01]")\n'
+	'  - Library of Congress Thesaurus for Graphic Materials (TGM), for photographic or '
+	'documentary subject terms not covered by WordNet: '
+	'"<preferred_label> [tgm:tgm<6-digit id>]"\n'
+	'  - Getty Art & Architecture Thesaurus (AAT), for materials, object types, and '
+	'cultural-heritage concepts not covered by WordNet or TGM: '
+	'"<preferred_label> [aat:300<6-digit id>]"\n'
+	'  - Iconclass, ONLY for scene-level or iconographic subjects: '
+	'"<preferred_label> [iconclass:<notation>]"'
 )
 
 # Default text injected for the {candidates} prompt placeholder when no
@@ -63,6 +68,7 @@ DEFAULT_CANDIDATES_TEXT = (
 # validated only when a local id->label vocabulary file is supplied.
 GROUNDING_CONFIG: Dict[str, Any] = {
 	"aat_vocab": None,
+	"tgm_vocab": None,
 	"iconclass_vocab": None,
 	"allowed_concepts": None,
 	"require_verified": False,
@@ -749,7 +755,7 @@ def verify(p: str):
 		return None
 
 _GROUNDED_ITEM_RE = re.compile(
-	r"^\s*(?P<label>.+?)\s*\[\s*(?P<vocab>wn|wordnet|aat|iconclass)\s*:\s*(?P<id>[^\]]+?)\s*\]\s*$",
+	r"^\s*(?P<label>.+?)\s*\[\s*(?P<vocab>wn|wordnet|tgm|aat|iconclass)\s*:\s*(?P<id>[^\]]+?)\s*\]\s*$",
 	re.IGNORECASE,
 )
 
@@ -891,11 +897,18 @@ def _format_candidate_list(entries: Optional[Dict[tuple, Dict[str, str]]]) -> st
 	return "\n".join(lines)
 
 def _validate_grounded_item(item: Dict[str, str], cfg: Dict[str, Any]) -> Dict[str, Any]:
-	"""Attach 'verified' (True/False/None) and canonicalize the label when possible."""
-	vocab, ident, label = item["vocab"], item["id"], item["label"]
+	"""
+	Attach 'verified' (True/False/None) and canonicalize the label when possible.
+
+	verified=True  : ID exists and label matches (candidate list, WordNet, or vocab dump)
+	verified=False : ID invalid / not in candidate list / label mismatch (see 'reason')
+	verified=None  : could not be checked (no WordNet, or no dump for that vocabulary)
+	"""
+	vocab, ident, label = item["vocab"], item["id"].strip(), item["label"]
 	result = dict(item)
 	result["verified"] = None
 
+	# ---------- 1) Per-sample / global candidate whitelist (authoritative) ----------
 	allowed = cfg.get("allowed_concepts")
 	if allowed:
 		allowed_item = allowed.get((vocab, ident.lower()))
@@ -911,6 +924,7 @@ def _validate_grounded_item(item: Dict[str, str], cfg: Dict[str, Any]) -> Dict[s
 		result["label"] = allowed_item["label"]
 		return result
 
+	# ---------- 2) WordNet (validated via NLTK) ----------
 	if vocab == "wn":
 		if not cfg.get("validate_wordnet", True):
 			return result
@@ -923,30 +937,56 @@ def _validate_grounded_item(item: Dict[str, str], cfg: Dict[str, Any]) -> Dict[s
 			result["verified"] = False
 			result["reason"] = "invalid_synset"
 			return result
+
 		lemmas = {_norm_label(l) for l in syn.lemma_names()}
 		norm = _norm_label(label)
-		variants = {norm, norm.rstrip("s"), norm + "s", norm.rstrip("es")}
+		variants = {norm}
+		# Morphological base form (suffix-aware, unlike rstrip): "soldiers" -> "soldier"
+		pos = "a" if syn.pos() == "s" else syn.pos()   # morphy has no 's' (satellite adj)
+		try:
+			base = wn.morphy(norm.replace(" ", "_"), pos)
+		except Exception:
+			base = None
+		if base:
+			variants.add(_norm_label(base))
+
 		if variants & lemmas:
 			result["verified"] = True
-			result["label"] = syn.lemma_names()[0].replace("_", " ")
+			result["label"] = syn.lemma_names()[0].replace("_", " ")  # canonical display label
 		else:
 			result["verified"] = False
 			result["reason"] = "label_mismatch"
 		return result
 
-	vocab_map = cfg.get("aat_vocab") if vocab == "aat" else cfg.get("iconclass_vocab")
-	if not vocab_map:
-		return result  # unverified: no local vocabulary to check against
-	if ident not in vocab_map:
+	# ---------- 3) TGM / AAT / Iconclass (validated only if a dump is supplied) ----------
+	vocab_map = {
+		"tgm": cfg.get("tgm_vocab"),
+		"aat": cfg.get("aat_vocab"),
+		"iconclass": cfg.get("iconclass_vocab"),
+	}.get(vocab)
+
+	if vocab_map is None:
+		if vocab not in ("tgm", "aat", "iconclass"):
+			result["verified"] = False
+			result["reason"] = "unknown_vocab"
+		return result  # known vocab but no dump loaded -> unverified (None)
+
+	# Tolerate case differences in IDs (e.g., 'TGM000123' vs 'tgm000123')
+	ref_label = vocab_map.get(ident)
+	if ref_label is None:
+		ref_label = vocab_map.get(ident.lower())
+	if ref_label is None:
 		result["verified"] = False
 		result["reason"] = "invalid_id"
 		return result
-	if _norm_label(label) != _norm_label(vocab_map[ident]):
+
+	if _norm_label(label) != _norm_label(ref_label):
 		result["verified"] = False
 		result["reason"] = "label_mismatch"
 		return result
+
 	result["verified"] = True
-	result["label"] = vocab_map[ident]
+	result["label"] = ref_label
 	return result
 
 def _ground_concepts(
@@ -1875,11 +1915,13 @@ def main():
 	parser.add_argument("--require_verified_grounding", action='store_true', help="Drop concepts whose taxonomy ID could not be verified against WordNet or a supplied vocab file")
 	parser.add_argument("--no_wordnet_validation", action='store_true', help="Disable WordNet synset validation")
 	parser.add_argument("--verbose", '-v', action='store_true', help="Verbose output")
-
+	parser.add_argument("--tgm_vocab", type=str, default=None, help="Optional TSV/JSON mapping TGM IDs to preferred labels")
 	args = parser.parse_args()
+
 	if args.prompt_file != DEFAULT_PROMPT_FILE:
 		global PROMPT_TEMPLATE
 		PROMPT_TEMPLATE = load_prompt_template(args.prompt_file)
+
 	GROUNDING_CONFIG["aat_vocab"] = _load_vocab_map(args.aat_vocab)
 	GROUNDING_CONFIG["iconclass_vocab"] = _load_vocab_map(args.iconclass_vocab)
 	candidate_entries = _load_candidate_list(args.candidate_list)
@@ -1887,6 +1929,8 @@ def main():
 	candidate_text = _format_candidate_list(candidate_entries)
 	GROUNDING_CONFIG["require_verified"] = args.require_verified_grounding
 	GROUNDING_CONFIG["validate_wordnet"] = not args.no_wordnet_validation
+	GROUNDING_CONFIG["tgm_vocab"] = _load_vocab_map(args.tgm_vocab)
+	
 	set_seeds(seed=42)
 	args.device = torch.device(args.device)
 	args.num_workers = min(args.num_workers, os.cpu_count())

@@ -7,25 +7,20 @@ CONCEPT ELIGIBILITY:
   - If the caption or image lacks sufficient information, returning fewer concepts or even an empty list [] is better than outputting excluded or ungrounded concepts.
 
 TAXONOMY GROUNDING (STRICTLY REQUIRED):
-  - Every extracted concept MUST be picked from a fixed, pre-existing human-curated taxonomy. Do NOT output free-form keywords.
-  - Use ONLY the following controlled vocabularies:
-{taxonomy}
-  - Cite an identifier ONLY if you are certain it exists in the cited vocabulary and that its preferred label matches exactly. If uncertain, OMIT the concept: a missing concept is always better than a fabricated identifier.
-  - VERIFIED CANDIDATE LIST (authoritative when provided):
+  - Every concept MUST be chosen from the CANDIDATE LIST below. Do NOT output free-form keywords or any identifier not in the list.
+  - Allowed vocabularies: {taxonomy}
+  - CANDIDATE LIST (each entry: label [vocab:id]: definition):
 {candidates}
-  - Vocabulary preference: use WordNet for generic object/action/occupation concepts; use AAT or Iconclass for cultural-heritage, art-historical, or domain-specific concepts that WordNet does not cover. Do not output the same concept under more than one vocabulary.
-  - Format every concept as a single string: "<preferred_label> [<vocab>:<id>]"
-  - The label MUST be the exact preferred label/lemma of the identifier you cite. Do not paraphrase, pluralize, or invent a label unless that exact label belongs to that ID).
-  - One identifier = one label. Never reuse the same identifier for two different labels.
-  - One concept = one identifier. Never output the same concept under multiple identifiers or vocabularies. The same identifier may appear in text_concepts and visual_concepts when both modalities independently support it.
-  - Prefer the most specific entry that is still clearly supported by the available evidence. If no specific entry exists, you may use a broader entry only when it is itself clearly supported; otherwise drop the candidate.
-  - If you cannot confidently identify a valid synset/ID for a candidate concept, DROP the candidate. NEVER fabricate, guess, approximate, or reuse an identifier.
-  - Never hallucinate and invent a plausible-looking and fabricated identifier (e.g., a 9-digit AAT code or a WordNet synset name that does not exist). If uncertain, drop the candidate.
-  - Never output a concept without a taxonomy identifier.
+  - Use the definitions to choose the correct sense. Pick an entry only if the evidence supports that meaning.
+  - Vocabulary routing: WordNet for generic objects, actions, and occupations; TGM for photographic or documentary subject terms not covered by WordNet; AAT for materials, object types, and cultural-heritage concepts not covered by WordNet or TGM; Iconclass only for scene-level or iconographic subjects.
+  - Format each concept as: "<label> [<vocab>:<id>]", copying label and identifier exactly as they appear in the candidate list.
+  - One concept = one identifier: never express the same concept under two identifiers or vocabularies. The same identifier may appear in both text_concepts and visual_concepts if each modality independently supports it.
+  - Prefer the most specific supported entry; use a broader entry only if the specific one is not supported.
+  - If no candidate fits a concept you observe, do not force a match; [list it in "unmatched" as plain text | omit it].
 
-GROUNDING SELF-CHECK (apply before returning):
-  - For every item, verify that (a) the identifier exists in the cited vocabulary, (b) the label is the exact preferred label of that identifier, and (c) the identifier has not been used for any other label.
-  - If any check fails, drop the item rather than guessing.
+SELF-CHECK before returning:
+  - Every item appears in the candidate list exactly as written.
+  - No identifier is used twice within the same field, and no concept appears under two identifiers.
 
 MODALITY DISCIPLINE:
   - text_concepts: Concepts derived EXCLUSIVELY from the caption. Use only what the caption literally states. Do NOT add world knowledge, attributes of named entities, or assumptions from the system role. Do NOT infer a hypernym or category from a proper name, model designation, or nickname: if the caption names a specific model or object but never states its generic class, that class is NOT a text concept. If the caption is empty or "No caption available", text_concepts = [].
