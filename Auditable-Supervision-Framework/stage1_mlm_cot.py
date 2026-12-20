@@ -20,7 +20,7 @@ from nlp_utils import get_enriched_description
 
 # python stage1_mlm_cot.py -i /home/farid/datasets/WW_DATASETs/NATIONAL_ARCHIVE_1900-01-01_1970-12-31/images/348551054.jpg -c "Edwin Pauley Confers on a Train during the U.S. Reparations Tour. Edwin Pauley confers on a train during the U.S. Reparations tour. Military officer is in the group. Edwin Pauley was the U.S. Ambassador on the Allied Reparations Committee from 1945-47." -mlm "Qwen/Qwen3.5-4B" -qb 4 -v
 
-# python stage1_mlm_cot.py -i /home/farid/datasets/WW_DATASETs/WWII_1939-09-01_1945-09-02/images/M4_3reg_hussars_9tank_brig_7jul44.jpg -c "Sherman of 3rd Hussars, 9th Armoured Brigade 7 July 1944. M4 Sherman." -mlm "Qwen/Qwen4-35B-A3B" -qb 4 -v
+# python stage1_mlm_cot.py -i /home/farid/datasets/WW_DATASETs/WWII_1939-09-01_1945-09-02/images/M4_3reg_hussars_9tank_brig_7jul44.jpg -c "Sherman of 3rd Hussars, 9th Armoured Brigade 7 July 1944. M4 Sherman." -mlm "empero-ai/Qwen3.8-2B-Distill" -v
 
 # csv input:
 # python stage1_mlm_cot.py -csv /home/farid/datasets/WW_DATASETs/WWII_1939-09-01_1945-09-02/test.csv -mlm "Qwen/Qwen3.5-4B" -qb 4 -bs 6 -v

@@ -50,12 +50,12 @@ STRINGENTLY EXCLUDE concepts which contain or describe:
   - roman numerals, fractions, ordinal numbers, quantities, counts, or measurements
   - infrastructure/facility identifiers, designators, serial/reference/model numbers, specification codes, brands, or names
   - names given to specific objects, such as nicknames of vehicles or aircraft, manufacturer-prefixed part names, brand names, or named buildings
-  - dates, times, years, decades, or any temporal references
+  - dates, times, years, decades, era, or any temporal references
   - geographical places such as country, city, region, commune, neighborhood, municipality, island, district, civil parish, borough, or town
   - locations, routes, or directional terms
   - nationalities, ethnicities, or religions
   - image types or characteristics
-  - vague and generic descriptor or container nouns which lack detail
+  - generic concepts lacking detail
   - purely demographic descriptors without contextual role
   - underscores, snake_case, camelCase, kebab-case, slashes, or punctuation to join words
 
