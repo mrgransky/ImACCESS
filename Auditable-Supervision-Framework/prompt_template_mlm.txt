@@ -15,7 +15,7 @@ TAXONOMY GROUNDING (STRICTLY REQUIRED):
 {candidates}
   - Vocabulary preference: use WordNet for generic object/action/occupation concepts; use AAT or Iconclass for cultural-heritage, art-historical, or domain-specific concepts that WordNet does not cover. Do not output the same concept under more than one vocabulary.
   - Format every concept as a single string: "<preferred_label> [<vocab>:<id>]"
-  - The label MUST be the exact preferred label/lemma of the identifier you cite. Do not paraphrase, pluralize, or invent a label (e.g., never write "tail wheel assembly [aat:...]" unless that exact label belongs to that ID).
+  - The label MUST be the exact preferred label/lemma of the identifier you cite. Do not paraphrase, pluralize, or invent a label unless that exact label belongs to that ID).
   - One identifier = one label. Never reuse the same identifier for two different labels.
   - One concept = one identifier. Never output the same concept under multiple identifiers or vocabularies. The same identifier may appear in text_concepts and visual_concepts when both modalities independently support it.
   - Prefer the most specific entry that is still clearly supported by the available evidence. If no specific entry exists, you may use a broader entry only when it is itself clearly supported; otherwise drop the candidate.
