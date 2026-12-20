@@ -73,13 +73,6 @@ VISUAL MODALITY PROHIBITION:
   - Discard any candidate concept that matches or paraphrases visible lettering before output.
   - Do not output background/environment concepts that are not prominent or specific.
 
-WORKED EXAMPLE (from a different image; illustrative only — never reuse its concepts or copy its structure):
-  Caption: "Baker at work in the bakery."
-  Image: a baker in an apron sliding loaves of bread into a brick oven.
-  Correct:
-  {{"text_concepts": ["baker [wn:baker.n.01]", "bakery [wn:bakery.n.01]"], "visual_concepts": ["baker [wn:baker.n.01]", "apron [wn:apron.n.01]", "oven [wn:oven.n.01]"], "fused_concepts": ["baking [wn:baking.n.02]"]}}
-  Why: "baker" is supported independently by the caption and by the image, so it may appear in both lists; "apron" and "oven" are visible but not stated in the caption, so they are visual only; "baking" is a new joint concept (caption says the baker is at work, image shows bread going into an oven) whose evidence overlaps with "baker" and "oven" but which is not a duplicate of any label in the other lists; no concept is inferred from the bakery's name or from the system role.
-
 Return ONLY valid and parsable JSON: {{"text_concepts": [], "visual_concepts": [], "fused_concepts": []}}.
 Each list item MUST be a string formatted as "<preferred_label> [<vocab>:<id>]". Return [] for a modality if no eligible taxonomy-grounded concepts remain.
 
