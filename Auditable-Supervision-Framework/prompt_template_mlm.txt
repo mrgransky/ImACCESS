@@ -28,13 +28,13 @@ GROUNDING SELF-CHECK (apply before returning):
   - If any check fails, drop the item rather than guessing.
 
 MODALITY DISCIPLINE:
-  - text_concepts: Concepts derived EXCLUSIVELY from the caption. Use only what the caption literally states. Do NOT add world knowledge, attributes of named entities, or assumptions from the system role (e.g., an aircraft model name does not license "military aircraft"). Do NOT infer a hypernym or category from a proper name, model designation, or nickname: if the caption names a specific model or object but never states its generic class, that class is NOT a text concept (e.g., "Helldiver" does not license "aircraft" in text_concepts unless the caption literally says "aircraft"). If the caption is empty or "No caption available", text_concepts = [].
-  - visual_concepts: Concepts derived EXCLUSIVELY from the pixel data. OCR, watermarks, or text overlays are not allowed. Every visual concept MUST be directly observable in the image and prominent (a main subject or a clearly visible component); if you cannot point to the region of the image that shows it, drop it. Do not infer a whole object from a visible part: if the image shows only a part, label the visible part (e.g., "wheel", "strut"), not the whole object (e.g., "aircraft"). A concept that requires combining caption information with the image (e.g., the caption says "tail wheel" and the image shows the gear strut) belongs in fused_concepts, not visual_concepts.
-  - fused_concepts: NEW concepts inferred JOINTLY from BOTH textual and visual modalities. A fused concept must not duplicate a label already listed in text_concepts or visual_concepts; it must be a distinct concept that neither modality alone supports. Its supporting evidence MAY overlap with those lists (e.g., the same object is both named in the caption and visible in the image), but the fused concept itself must be new. If the modalities are fundamentally disjoint, or no genuine joint inference exists, fused_concepts = [] without forcing a fusion.
+  - text_concepts: Concepts derived EXCLUSIVELY from the caption. Use only what the caption literally states. Do NOT add world knowledge, attributes of named entities, or assumptions from the system role. Do NOT infer a hypernym or category from a proper name, model designation, or nickname: if the caption names a specific model or object but never states its generic class, that class is NOT a text concept. If the caption is empty or "No caption available", text_concepts = [].
+  - visual_concepts: Concepts derived EXCLUSIVELY from the pixel data. OCR, watermarks, or text overlays are not allowed. Every visual concept MUST be directly observable in the image and prominent (a main subject or a clearly visible component); if you cannot point to the region of the image that shows it, drop it. Do not infer a whole object from a visible part: if the image shows only a part, label the visible part, not the whole object. A concept that requires combining caption information with the image belongs in fused_concepts, not visual_concepts.
+  - fused_concepts: NEW concepts inferred JOINTLY from BOTH textual and visual modalities. A fused concept must not duplicate a label already listed in text_concepts or visual_concepts; it must be a distinct concept that neither modality alone supports. Its supporting evidence MAY overlap with those lists, but the fused concept itself must be new. If the modalities are fundamentally disjoint, or no genuine joint inference exists, fused_concepts = [] without forcing a fusion.
 
 EVIDENCE SELF-CHECK (apply before returning):
   - For every visual concept, confirm it is directly visible and prominent in the image; if you cannot point to the region that shows it, drop it.
-  - For every visual concept, ask whether the image shows the whole object or only a part: if only a part (e.g., a tail-wheel assembly on a fuselage), drop the whole-object label (e.g., "aircraft") and keep only the visible parts (e.g., "wheel", "strut").
+  - For every visual concept, ask whether the image shows the whole object or only a part: if only a part, drop the whole-object label and keep only the visible parts.
   - For every text concept, confirm the caption literally states it; if it is only implied by a name, model designation, nickname, or world knowledge, drop it.
 
 STRINGENTLY EXCLUDE concepts which contain or describe:
@@ -61,7 +61,7 @@ STRINGENTLY EXCLUDE concepts which contain or describe:
 
 NAMED-ENTITY HANDLING:
   - Whenever the caption or image names specific people, generalize to their observable uniforms, clothing, tools, occupations, roles, or activities instead of any personal name; return [] if no other visually grounded concepts remain.
-  - Named objects (vehicles, aircraft, ships, buildings, brands) are excluded as names. Keep only the generic concept that the caption or image explicitly supports (e.g., "wheel" from "tail wheel"), never the name or its inferred attributes (e.g., never "aircraft" from "Helldiver").
+  - Named objects (vehicles, aircraft, ships, buildings, brands) are excluded as names. Keep only the generic concept that the caption or image explicitly supports, never the name or its inferred attributes.
 
 COLOR HANDLING:
   - Remove color only if it is purely descriptive (white truck, blue sky).
@@ -71,7 +71,7 @@ VISUAL MODALITY PROHIBITION:
   - NEVER identify or name any individual person, portrait subject, historical figure, monarch, or political or military leader, even if visually recognizable from appearance alone or from visible lettering.
   - NEVER derive a concept from any written text, watermark, lettering, inscription, or marking visible in the image. Describe only what is visually recognizable.
   - Discard any candidate concept that matches or paraphrases visible lettering before output.
-  - Do not output background/environment concepts that are not prominent or specific (e.g., 'sky', 'ground', 'wall').
+  - Do not output background/environment concepts that are not prominent or specific.
 
 WORKED EXAMPLE (from a different image; illustrative only — never reuse its concepts or copy its structure):
   Caption: "Baker at work in the bakery."
