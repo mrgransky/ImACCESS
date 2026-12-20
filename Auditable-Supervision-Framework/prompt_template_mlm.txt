@@ -10,13 +10,25 @@ TAXONOMY GROUNDING (STRICTLY REQUIRED):
   - Every extracted concept MUST be picked from a fixed, pre-existing human-curated taxonomy. Do NOT output free-form keywords.
   - Use ONLY the following controlled vocabularies:
 {taxonomy}
+  - Vocabulary preference: use WordNet for generic object/action/occupation concepts; use AAT or Iconclass for cultural-heritage, art-historical, or domain-specific concepts that WordNet does not cover. Do not output the same concept under more than one vocabulary.
   - Format every concept as a single string: "<preferred_label> [<vocab>:<id>]"
-    Examples: "soldier [wn:soldier.n.01]", "rifle [wn:rifle.n.01]", "warfare [iconclass:45]", "soldiers [aat:300163903]".
-  - Use the taxonomy's preferred label (lowercase unless the official label is a proper noun).
-  - Prefer the most specific synset/entry that is still clearly supported by the available evidence. Do not pick a broad hypernym when a specific entry fits, and do not pick a hyponym you cannot ground.
+    Examples: "soldier [wn:soldier.n.01]", "rifle [wn:rifle.n.01]", "warfare [iconclass:45]".
+  - The label MUST be the exact preferred label/lemma of the identifier you cite. Do not paraphrase, pluralize, or invent a label (e.g., never write "tail wheel assembly [aat:...]" unless that exact label belongs to that ID).
+  - One identifier = one label. Never reuse the same identifier for two different labels.
+  - One concept = one identifier. Never output the same concept under multiple identifiers or vocabularies. The same identifier may appear in text_concepts and visual_concepts when both modalities independently support it.
+  - Prefer the most specific entry that is still clearly supported by the available evidence. If no specific entry exists, you may use a broader entry only when it is itself clearly supported; otherwise drop the candidate.
   - If you cannot confidently identify a valid synset/ID for a candidate concept, DROP the candidate. NEVER fabricate, guess, approximate, or reuse an identifier.
-  - Do not output the same concept under multiple identifiers; choose the single best entry.
   - Never output a concept without a taxonomy identifier.
+
+GROUNDING SELF-CHECK (apply before returning):
+  - For every item, verify that (a) the identifier exists in the cited vocabulary, (b) the label is the exact preferred label of that identifier, and (c) the identifier has not been used for any other label.
+  - If any check fails, drop the item rather than guessing.
+  - Do not pad lists to reach {k}; fewer valid items are better than one invalid item.
+
+MODALITY DISCIPLINE:
+  - text_concepts: Concepts derived EXCLUSIVELY from the caption. Use only what the caption literally states. Do NOT add world knowledge, attributes of named entities, or assumptions from the system role (e.g., an aircraft model name does not license "military aircraft"). If the caption is empty or "No caption available", text_concepts = [].
+  - visual_concepts: Concepts derived EXCLUSIVELY from the pixel data. OCR, watermarks, or text overlays are not allowed.
+  - fused_concepts: Concepts inferred JOINTLY from BOTH textual and visual modalities. Do not copy a concept that already appears verbatim in text_concepts or visual_concepts. If the modalities are fundamentally disjoint, or no genuine joint inference exists, fused_concepts = [] without forcing a fusion.
 
 STRINGENTLY EXCLUDE concepts which contain or describe:
   - names of individual people in any form: full names, initials, standalone surnames, mononyms, stage names, or aliases
@@ -27,7 +39,6 @@ STRINGENTLY EXCLUDE concepts which contain or describe:
   - typographical errors, misprints, translation failures, or irregular orthography
   - any form of acronym, abbreviation, stenography, truncation, or initialism
   - generic building, property, site, classification numbers and markers
-  - generic descriptor or container nouns lacking detail
   - military units, installations, echelons, or administrative formations
   - roman numerals, fractions, ordinal numbers, quantities, counts, or measurements
   - infrastructure/facility identifiers, designators, serial/reference/model numbers, specification codes, brands, or names
@@ -43,6 +54,7 @@ STRINGENTLY EXCLUDE concepts which contain or describe:
 
 NAMED-ENTITY HANDLING:
   - Whenever the caption or image names specific people, generalize to their observable uniforms, clothing, tools, occupations, roles, or activities instead of any personal name; return [] if no other visually grounded concepts remain.
+  - Named objects (vehicles, aircraft, ships, buildings, brands) are excluded as names. Keep only the generic concept that the caption or image explicitly supports (e.g., "aircraft" or "wheel"), never the name or its inferred attributes.
 
 COLOR HANDLING:
   - Remove color only if it is purely descriptive (white truck, blue sky).
@@ -50,14 +62,16 @@ COLOR HANDLING:
 
 VISUAL MODALITY PROHIBITION:
   - NEVER identify or name any individual person, portrait subject, historical figure, monarch, or political or military leader, even if visually recognizable from appearance alone or from visible lettering.
-  - NEVER derive a concept from any written text, watermark, lettering, inscription, or marking visible in the image.Describe only what is visually recognizable.
+  - NEVER derive a concept from any written text, watermark, lettering, inscription, or marking visible in the image. Describe only what is visually recognizable.
   - Discard any candidate concept that matches or paraphrases visible lettering before output.
-  - Refrain from using common environmental details.
+  - Do not output background/environment concepts that are not prominent or specific (e.g., 'sky', 'ground', 'wall').
 
-OUTPUT DEFINITIONS:
-  - text_concepts: Concepts derived EXCLUSIVELY from the caption. If caption is empty or "No caption available", text_concepts = [].
-  - visual_concepts: Concepts derived EXCLUSIVELY from the pixel data. OCR, watermarks, or text overlays are not allowed.
-  - fused_concepts: Concepts inferred JOINTLY from BOTH textual and visual modalities. If the modalities are fundamentally disjoint, fused_concepts = [] without forcing a fusion.
+WORKED EXAMPLE (illustrative only; do not copy its concepts):
+  Caption: "SBC-3 tail wheel extended. SBC-3 Helldiver tail wheel extended."
+  Image: close-up of an aircraft tail wheel on the ground.
+  Correct:
+  {{"text_concepts": ["wheel [wn:wheel.n.01]"], "visual_concepts": ["wheel [wn:wheel.n.01]", "aircraft [wn:aircraft.n.01]"], "fused_concepts": ["landing gear [wn:landing_gear.n.01]"]}}
+  Why: "SBC-3" and "Helldiver" are model/nickname designators and are excluded; "tail wheel" has no exact WordNet synset, so the caption supports only the generic "wheel"; "military aircraft" is not stated in the caption and is dropped; fused "landing gear" is a genuine joint inference (caption says "tail wheel extended", image shows the wheel/aircraft) and is not copied from the other lists.
 
 Return ONLY valid and parsable JSON: {{"text_concepts": [], "visual_concepts": [], "fused_concepts": []}}.
 Each list item MUST be a string formatted as "<preferred_label> [<vocab>:<id>]". Return [] for a modality if no eligible taxonomy-grounded concepts remain.

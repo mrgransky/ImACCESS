@@ -15,8 +15,8 @@ from nlp_utils import get_enriched_description
 # how to run:
 # local:
 # one sample:
-# python stage1_mlm_cot.py -i /home/farid/datasets/WW_DATASETs/EUROPEANA_1900-01-01_1970-12-31/images/SLASH76SLASHjlm_item_94084.jpg -c "The Defence. Norwegian refugees in the spring of 1940, on the border in Gäddede. Tasks: Ingvar Holmström, Lund, 1985." -mlm "Qwen/Qwen3.5-4B" -qb 4 -v
-# python stage1_mlm_cot.py -i /home/farid/datasets/WW_DATASETs/EUROPEANA_1900-01-01_1970-12-31/images/SLASH76SLASHjlm_item_94084.jpg -c "The Defence. Norwegian refugees in the spring of 1940, on the border in Gäddede. Tasks: Ingvar Holmström, Lund, 1985." -mlm "Qwen/Qwen3.5-2B" -v
+# python stage1_mlm_cot.py -i /home/farid/datasets/WW_DATASETs/EUROPEANA_1900-01-01_1970-12-31/images/SLASH282SLASHgab5620.jpg -c "VAL GENOVA/A HIKER AT THE SPINDLE SHELTER WITH A GROUP OF LOVERS IN THE BACKGROUND." -mlm "Qwen/Qwen3.5-4B" -qb 4 -v
+# python stage1_mlm_cot.py -i /home/farid/datasets/WW_DATASETs/EUROPEANA_1900-01-01_1970-12-31/images/SLASH282SLASHgab5620.jpg -c "VAL GENOVA/A HIKER AT THE SPINDLE SHELTER WITH A GROUP OF LOVERS IN THE BACKGROUND." -mlm "Qwen/Qwen3.5-2B" -v
 
 # python stage1_mlm_cot.py -i /home/farid/datasets/WW_DATASETs/NATIONAL_ARCHIVE_1900-01-01_1970-12-31/images/348551054.jpg -c "Edwin Pauley Confers on a Train during the U.S. Reparations Tour. Edwin Pauley confers on a train during the U.S. Reparations tour. Military officer is in the group. Edwin Pauley was the U.S. Ambassador on the Allied Reparations Committee from 1945-47." -mlm "Qwen/Qwen3.5-4B" -qb 4 -v
 
@@ -50,6 +50,16 @@ DEFAULT_TAXONOMY = (
 	'(the primary vocabulary for ImageNet-style datasets): '
 	'"<lemma> [wn:<synset_id>]" (e.g., "soldier [wn:soldier.n.01]", "rifle [wn:rifle.n.01]")'
 )
+
+# Runtime grounding-validation settings (populated from CLI args in main()).
+# WordNet IDs are validated with NLTK when available; AAT/Iconclass IDs are
+# validated only when a local id->label vocabulary file is supplied.
+GROUNDING_CONFIG: Dict[str, Any] = {
+	"aat_vocab": None,
+	"iconclass_vocab": None,
+	"require_verified": False,
+	"validate_wordnet": True,
+}
 
 def _check_path(p):
 	if isinstance(p, str) and os.path.exists(p):
@@ -113,6 +123,9 @@ def load_jsonl_state(
 						print(f"[WARN] Skipping legacy int-keyed row: {sid}")
 					continue
 				
+				# Upgrade legacy rows whose lists still hold '[vocab:id]' strings.
+				_normalize_legacy_concepts(rec, column)
+
 				# Non-empty wins: only overwrite if incoming record is non-empty
 				# or if the key has never been seen before
 				incoming_concepts = rec.get(column, {})
@@ -727,6 +740,240 @@ def verify(p: str):
 	except Exception:
 		return None
 
+_GROUNDED_ITEM_RE = re.compile(
+	r"^\s*(?P<label>.+?)\s*\[\s*(?P<vocab>wn|wordnet|aat|iconclass)\s*:\s*(?P<id>[^\]]+?)\s*\]\s*$",
+	re.IGNORECASE,
+)
+
+_WORDNET = None
+_WORDNET_LOADED = False
+
+def _norm_label(s: str) -> str:
+	s = str(s).strip().lower().replace("_", " ").replace("-", " ")
+	s = re.sub(r"\s+", " ", s)
+	return s.strip(" .,;:'\"")
+
+def _split_grounded_item(item: str) -> Optional[Dict[str, str]]:
+	"""Parse '<label> [<vocab>:<id>]' into its parts, or None if malformed."""
+	if not isinstance(item, str):
+		return None
+	m = _GROUNDED_ITEM_RE.match(item)
+	if not m:
+		return None
+	vocab = m.group("vocab").lower()
+	if vocab == "wordnet":
+		vocab = "wn"
+	return {
+		"label": m.group("label").strip(),
+		"vocab": vocab,
+		"id": m.group("id").strip(),
+	}
+
+def _get_wordnet():
+	global _WORDNET, _WORDNET_LOADED
+	if _WORDNET_LOADED:
+		return _WORDNET
+	_WORDNET_LOADED = True
+	try:
+		from nltk.corpus import wordnet as wn
+		wn.synset("dog.n.01")  # force corpus load
+		_WORDNET = wn
+	except Exception as e:
+		_WORDNET = None
+		print(f"[WARN] WordNet validation unavailable ({type(e).__name__}: {e}). WordNet IDs will be marked unverified.")
+	return _WORDNET
+
+def _load_vocab_map(path: Optional[str]) -> Optional[Dict[str, str]]:
+	"""Load an id->label map from a JSON dict/list or a TSV/CSV file."""
+	if not path:
+		return None
+	if not os.path.exists(path):
+		print(f"[WARN] Vocabulary file not found: {path}")
+		return None
+	try:
+		if path.lower().endswith(".json"):
+			with open(path, "r", encoding="utf-8") as f:
+				data = json.load(f)
+			if isinstance(data, dict):
+				return {str(k).strip(): str(v).strip() for k, v in data.items()}
+			if isinstance(data, list):
+				out = {}
+				for row in data:
+					if isinstance(row, dict) and "id" in row and "label" in row:
+						out[str(row["id"]).strip()] = str(row["label"]).strip()
+				return out
+		else:
+			out = {}
+			with open(path, "r", encoding="utf-8") as f:
+				for line in f:
+					line = line.rstrip("\n")
+					if not line or line.startswith("#"):
+						continue
+					parts = line.split("\t") if "\t" in line else line.split(",", 1)
+					if len(parts) < 2:
+						continue
+					k, v = parts[0].strip(), parts[1].strip()
+					if k.lower() in ("id", "notation", "concept_id"):
+						continue
+					out[k] = v
+			return out
+	except Exception as e:
+		print(f"[WARN] Failed to load vocabulary file {path}: {e}")
+		return None
+	return None
+
+def _validate_grounded_item(item: Dict[str, str], cfg: Dict[str, Any]) -> Dict[str, Any]:
+	"""Attach 'verified' (True/False/None) and canonicalize the label when possible."""
+	vocab, ident, label = item["vocab"], item["id"], item["label"]
+	result = dict(item)
+	result["verified"] = None
+
+	if vocab == "wn":
+		if not cfg.get("validate_wordnet", True):
+			return result
+		wn = _get_wordnet()
+		if wn is None:
+			return result
+		try:
+			syn = wn.synset(ident)
+		except Exception:
+			result["verified"] = False
+			result["reason"] = "invalid_synset"
+			return result
+		lemmas = {_norm_label(l) for l in syn.lemma_names()}
+		norm = _norm_label(label)
+		variants = {norm, norm.rstrip("s"), norm + "s", norm.rstrip("es")}
+		if variants & lemmas:
+			result["verified"] = True
+			result["label"] = syn.lemma_names()[0].replace("_", " ")
+		else:
+			result["verified"] = False
+			result["reason"] = "label_mismatch"
+		return result
+
+	vocab_map = cfg.get("aat_vocab") if vocab == "aat" else cfg.get("iconclass_vocab")
+	if not vocab_map:
+		return result  # unverified: no local vocabulary to check against
+	if ident not in vocab_map:
+		result["verified"] = False
+		result["reason"] = "invalid_id"
+		return result
+	if _norm_label(label) != _norm_label(vocab_map[ident]):
+		result["verified"] = False
+		result["reason"] = "label_mismatch"
+		return result
+	result["verified"] = True
+	result["label"] = vocab_map[ident]
+	return result
+
+def _ground_concepts(
+	parsed: Dict[str, Any],
+	cfg: Optional[Dict[str, Any]] = None,
+	verbose: bool = False,
+) -> Dict[str, Any]:
+	"""
+	Split '<label> [<vocab>:<id>]' items into plain labels (for downstream
+	embedding/NLI) plus a parallel '<key>_grounded' audit list.
+
+	Enforces: valid format, optional vocabulary validation, one ID = one label,
+	one concept = one ID, and per-list deduplication.
+	"""
+	cfg = cfg or GROUNDING_CONFIG
+	stats = {
+		"kept": 0,
+		"dropped_malformed": 0,
+		"dropped_invalid": 0,
+		"dropped_unverified": 0,
+		"dropped_conflict": 0,
+		"dropped_fused_copy": 0,
+	}
+	id_to_label: Dict[tuple, str] = {}
+	label_to_id: Dict[str, tuple] = {}
+	other_labels: set = set()
+
+	for key in ("text_concepts", "visual_concepts", "fused_concepts"):
+		raw_items = parsed.get(key, []) or []
+		if not isinstance(raw_items, list):
+			raw_items = [raw_items]
+		plain: List[str] = []
+		grounded: List[Dict[str, Any]] = []
+		seen_labels: set = set()
+
+		for raw in raw_items:
+			item = _split_grounded_item(raw)
+			if item is None:
+				stats["dropped_malformed"] += 1
+				continue
+			item = _validate_grounded_item(item, cfg)
+			if item.get("verified") is False:
+				stats["dropped_invalid"] += 1
+				continue
+			if cfg.get("require_verified") and item.get("verified") is not True:
+				stats["dropped_unverified"] += 1
+				continue
+
+			ident_key = (item["vocab"], item["id"].lower())
+			label_key = _norm_label(item["label"])
+			if ident_key in id_to_label and _norm_label(id_to_label[ident_key]) != label_key:
+				stats["dropped_conflict"] += 1
+				continue
+			if label_key in label_to_id and label_to_id[label_key] != ident_key:
+				stats["dropped_conflict"] += 1
+				continue
+			# fused_concepts must be a genuine joint inference, not a copy.
+			if key == "fused_concepts" and label_key in other_labels:
+				stats["dropped_fused_copy"] += 1
+				continue
+			id_to_label[ident_key] = item["label"]
+			label_to_id[label_key] = ident_key
+
+			if label_key in seen_labels:
+				continue
+			seen_labels.add(label_key)
+			plain.append(item["label"])
+			grounded.append({
+				"label": item["label"],
+				"vocab": item["vocab"],
+				"id": item["id"],
+				"verified": item.get("verified"),
+			})
+			stats["kept"] += 1
+
+		parsed[key] = plain
+		parsed[f"{key}_grounded"] = grounded
+		if key in ("text_concepts", "visual_concepts"):
+			other_labels.update(seen_labels)
+
+	if verbose:
+		print(
+			f"[GROUNDING] kept={stats['kept']} "
+			f"dropped_malformed={stats['dropped_malformed']} "
+			f"dropped_invalid={stats['dropped_invalid']} "
+			f"dropped_unverified={stats['dropped_unverified']} "
+			f"dropped_conflict={stats['dropped_conflict']} "
+			f"dropped_fused_copy={stats['dropped_fused_copy']}"
+		)
+	return parsed
+
+def _normalize_legacy_concepts(rec: Dict[str, Any], column: str) -> None:
+	"""Upgrade old JSONL rows whose concept lists still contain '[vocab:id]' strings."""
+	concepts = rec.get(column)
+	if not isinstance(concepts, dict):
+		return
+	keys = ("text_concepts", "visual_concepts", "fused_concepts")
+	has_legacy = any(
+		isinstance(concepts.get(k), list)
+		and any(isinstance(x, str) and _GROUNDED_ITEM_RE.match(x) for x in concepts.get(k, []))
+		for k in keys
+	)
+	if not has_legacy:
+		return
+	tmp = {k: concepts.get(k, []) for k in keys}
+	tmp = _ground_concepts(tmp, verbose=False)
+	for k in keys:
+		concepts[k] = tmp[k]
+		concepts[f"{k}_grounded"] = tmp[f"{k}_grounded"]
+
 def _parse_(model_id: str, response: str, verbose: bool=False) -> Optional[Dict[str, Any]]:
 	if not response or not isinstance(response, str):
 		if verbose:
@@ -858,6 +1105,14 @@ def _parse_(model_id: str, response: str, verbose: bool=False) -> Optional[Dict[
 		for k, v in selected.items():
 			print(f"  {k:<17}{len(v):<3}{v}")
 
+	# Split '<label> [<vocab>:<id>]' into plain labels + grounded audit metadata.
+	selected = _ground_concepts(selected, verbose=verbose)
+
+	if verbose:
+		print(f"[RESULT][GROUNDED]")
+		for k in ("text_concepts", "visual_concepts", "fused_concepts"):
+			print(f"  {k + '_grounded':<26}{selected.get(k + '_grounded', [])}")
+
 	return selected
 
 def get_mlm_cot_labels_single(
@@ -943,7 +1198,7 @@ def get_mlm_cot_labels_single(
 	)
 
 	messages = [
-		{"role": "system", "content": "You are an expert historical archivist specializing in multi-label annotation for 20th-century conflict photography."},
+		{"role": "system", "content": "You are an expert annotator producing taxonomy-grounded multi-label concepts for historical photographs. Follow the user's instructions exactly; do not infer concepts from this system role."},
 		{
 			"role": "user",
 			"content": [
@@ -1240,7 +1495,7 @@ def get_mlm_cot_labels(
 		# Build per-sample messages
 		messages = [
 			[
-				{"role": "system", "content": "You are an archivist specializing in multi-label annotation for 20th-century conflict photography."},
+				{"role": "system", "content": "You are an annotator producing taxonomy-grounded multi-label concepts for historical photographs. Follow the user's instructions exactly; do not infer concepts from this system role."},
 				{
 					"role": "user",
 					"content": [
@@ -1372,7 +1627,7 @@ def get_mlm_cot_labels(
 					print(f"\n[Fallback] Processing image {uniq_idx}: {type(img)} {img.size} {img.mode}\n")
 
 				single_message = [
-					{"role": "system", "content": "You are an expert historical archivist specializing in multi-label annotation for 20th-century conflict photography."},
+					{"role": "system", "content": "You are an expert annotator producing taxonomy-grounded multi-label concepts for historical photographs. Follow the user's instructions exactly; do not infer concepts from this system role."},
 					{
 						"role": "user",
 						"content": [
@@ -1528,12 +1783,20 @@ def main():
 	parser.add_argument("--quantization_bits", '-qb', type=int, default=None, help="Quantization bits")
 	parser.add_argument("--prompt_file", '-pf', type=str, default=DEFAULT_PROMPT_FILE, help="Path to the prompt template .txt file")
 	parser.add_argument("--taxonomy", '-tx', type=str, default=DEFAULT_TAXONOMY, help="Controlled vocabularies the extracted concepts must be grounded in")
+	parser.add_argument("--aat_vocab", type=str, default=None, help="Optional TSV/JSON mapping AAT concept IDs to preferred labels for grounding validation")
+	parser.add_argument("--iconclass_vocab", type=str, default=None, help="Optional TSV/JSON mapping Iconclass notations to labels for grounding validation")
+	parser.add_argument("--require_verified_grounding", action='store_true', help="Drop concepts whose taxonomy ID could not be verified against WordNet or a supplied vocab file")
+	parser.add_argument("--no_wordnet_validation", action='store_true', help="Disable WordNet synset validation")
 	parser.add_argument("--verbose", '-v', action='store_true', help="Verbose output")
 
 	args = parser.parse_args()
 	if args.prompt_file != DEFAULT_PROMPT_FILE:
 		global PROMPT_TEMPLATE
 		PROMPT_TEMPLATE = load_prompt_template(args.prompt_file)
+	GROUNDING_CONFIG["aat_vocab"] = _load_vocab_map(args.aat_vocab)
+	GROUNDING_CONFIG["iconclass_vocab"] = _load_vocab_map(args.iconclass_vocab)
+	GROUNDING_CONFIG["require_verified"] = args.require_verified_grounding
+	GROUNDING_CONFIG["validate_wordnet"] = not args.no_wordnet_validation
 	set_seeds(seed=42)
 	args.device = torch.device(args.device)
 	args.num_workers = min(args.num_workers, os.cpu_count())
