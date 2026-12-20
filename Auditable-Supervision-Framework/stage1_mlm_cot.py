@@ -1327,12 +1327,12 @@ def get_mlm_cot_labels_single(
 		print(f"   • Tokens per second: {breakdown['generated_tokens'] / generation_time:.1f}")
 		print("-"*100)
 
-	# Decode response
-	response = processor.decode(outputs[0], skip_special_tokens=True)
-	# response = processor.decode(
-	# 	outputs[0][input_single["input_ids"].shape[1]:],
-	# 	skip_special_tokens=True
-	# )	
+	# Decode response (generated tokens only; decoding the full sequence would
+	# echo the prompt, including the worked-example JSON, into the parser)
+	response = processor.decode(
+		outputs[0][input_single["input_ids"].shape[1]:],
+		skip_special_tokens=True
+	)
 
 	parsed = _parse_(
 		model_id=model_id,
@@ -1659,13 +1659,11 @@ def get_mlm_cot_labels(
 				print(f"   • Time per token:    {generation_time / breakdown['generated_tokens']:.3f}s")
 				print(f"   • Tokens per second: {breakdown['generated_tokens'] / generation_time:.1f}")
 
-			decoded = processor.batch_decode(outputs, skip_special_tokens=True)
-
-			# input_len = inputs["input_ids"].shape[1]
-			# decoded = processor.batch_decode(
-			# 	outputs[:, input_len:],  # slice off input tokens
-			# 	skip_special_tokens=True
-			# )
+			# Decode generated tokens only (slicing off the prompt echo)
+			decoded = processor.batch_decode(
+				outputs[:, input_len:],
+				skip_special_tokens=True
+			)
 
 			if verbose:
 				print(f"[BATCH {b}] Decoded responses: {type(decoded)} {len(decoded)} first element: {type(decoded[0])}")
@@ -1746,7 +1744,10 @@ def get_mlm_cot_labels(
 					with torch.no_grad():
 						out_single = model.generate(**input_single, **gen_kwargs)
 
-					decoded_single = processor.decode(out_single[0], skip_special_tokens=True)
+					decoded_single = processor.decode(
+						out_single[0][input_single["input_ids"].shape[1]:],
+						skip_special_tokens=True
+					)
 
 					if verbose:
 						print(f"\n[Sequential Fallback] image {uniq_idx}:\n{type(decoded_single)} {len(decoded_single)}\n")

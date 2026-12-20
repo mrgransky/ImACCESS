@@ -22,6 +22,7 @@ TAXONOMY GROUNDING (STRICTLY REQUIRED):
   - Prefer the most specific entry that is still clearly supported by the available evidence. If no specific entry exists, you may use a broader entry only when it is itself clearly supported; otherwise drop the candidate.
   - If you cannot confidently identify a valid synset/ID for a candidate concept, DROP the candidate. NEVER fabricate, guess, approximate, or reuse an identifier.
   - Never invent a plausible-looking identifier (e.g., a 9-digit AAT code or a WordNet synset name that does not exist). If the exact concept has no entry you are certain of, either use a valid broader entry that is clearly supported (e.g., "boat [wn:boat.n.01]" when a specific vessel type has no synset) or drop the candidate.
+  - If a multi-word phrase from the caption has no valid entry (e.g., "tail wheel" has no WordNet synset — never write "tail_wheel.n.01"), fall back to its head noun ONLY if that head noun is literally present in the caption and is a valid entry (e.g., "wheel [wn:wheel.n.01]"); otherwise drop the candidate.
   - Never output a concept without a taxonomy identifier.
 
 GROUNDING SELF-CHECK (apply before returning):
@@ -36,6 +37,7 @@ MODALITY DISCIPLINE:
 
 EVIDENCE SELF-CHECK (apply before returning):
   - For every visual concept, confirm it is directly visible and prominent in the image; if you cannot point to the region that shows it, drop it.
+  - For every visual concept, ask whether the image shows the whole object or only a part: if only a part (e.g., a tail-wheel assembly on a fuselage), drop the whole-object label (e.g., "aircraft") and keep only the visible parts (e.g., "wheel", "strut").
   - For every text concept, confirm the caption literally states it; if it is only implied by a name, model designation, nickname, or world knowledge, drop it.
 
 STRINGENTLY EXCLUDE concepts which contain or describe:
