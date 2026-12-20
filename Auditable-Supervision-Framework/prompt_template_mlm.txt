@@ -26,8 +26,8 @@ GROUNDING SELF-CHECK (apply before returning):
   - Do not pad lists to reach {k}; fewer valid items are better than one invalid item.
 
 MODALITY DISCIPLINE:
-  - text_concepts: Concepts derived EXCLUSIVELY from the caption. Use only what the caption literally states. Do NOT add world knowledge, attributes of named entities, or assumptions from the system role (e.g., an aircraft model name does not license "military aircraft"). If the caption is empty or "No caption available", text_concepts = [].
-  - visual_concepts: Concepts derived EXCLUSIVELY from the pixel data. OCR, watermarks, or text overlays are not allowed.
+  - text_concepts: Concepts derived EXCLUSIVELY from the caption. Use only what the caption literally states. Do NOT add world knowledge, attributes of named entities, or assumptions from the system role (e.g., an aircraft model name does not license "military aircraft"). Do NOT infer a hypernym or category from a proper name, model designation, or nickname: if the caption names a specific model or object but never states its generic class, that class is NOT a text concept (e.g., "Helldiver" does not license "aircraft" in text_concepts unless the caption literally says "aircraft"). If the caption is empty or "No caption available", text_concepts = [].
+  - visual_concepts: Concepts derived EXCLUSIVELY from the pixel data. OCR, watermarks, or text overlays are not allowed. A concept that requires combining caption information with the image (e.g., the caption says "tail wheel" and the image shows the gear strut) belongs in fused_concepts, not visual_concepts.
   - fused_concepts: Concepts inferred JOINTLY from BOTH textual and visual modalities. Do not copy a concept that already appears verbatim in text_concepts or visual_concepts. If the modalities are fundamentally disjoint, or no genuine joint inference exists, fused_concepts = [] without forcing a fusion.
 
 STRINGENTLY EXCLUDE concepts which contain or describe:
@@ -54,7 +54,7 @@ STRINGENTLY EXCLUDE concepts which contain or describe:
 
 NAMED-ENTITY HANDLING:
   - Whenever the caption or image names specific people, generalize to their observable uniforms, clothing, tools, occupations, roles, or activities instead of any personal name; return [] if no other visually grounded concepts remain.
-  - Named objects (vehicles, aircraft, ships, buildings, brands) are excluded as names. Keep only the generic concept that the caption or image explicitly supports (e.g., "aircraft" or "wheel"), never the name or its inferred attributes.
+  - Named objects (vehicles, aircraft, ships, buildings, brands) are excluded as names. Keep only the generic concept that the caption or image explicitly supports (e.g., "wheel" from "tail wheel"), never the name or its inferred attributes (e.g., never "aircraft" from "Helldiver").
 
 COLOR HANDLING:
   - Remove color only if it is purely descriptive (white truck, blue sky).
@@ -66,12 +66,12 @@ VISUAL MODALITY PROHIBITION:
   - Discard any candidate concept that matches or paraphrases visible lettering before output.
   - Do not output background/environment concepts that are not prominent or specific (e.g., 'sky', 'ground', 'wall').
 
-WORKED EXAMPLE (illustrative only; do not copy its concepts):
-  Caption: "SBC-3 tail wheel extended. SBC-3 Helldiver tail wheel extended."
-  Image: close-up of an aircraft tail wheel on the ground.
+WORKED EXAMPLE (from a different image; illustrative only — never reuse its concepts or copy its structure):
+  Caption: "Baker at work in the bakery."
+  Image: a baker in an apron sliding loaves of bread into a brick oven.
   Correct:
-  {{"text_concepts": ["wheel [wn:wheel.n.01]"], "visual_concepts": ["wheel [wn:wheel.n.01]", "aircraft [wn:aircraft.n.01]"], "fused_concepts": ["landing gear [wn:landing_gear.n.01]"]}}
-  Why: "SBC-3" and "Helldiver" are model/nickname designators and are excluded; "tail wheel" has no exact WordNet synset, so the caption supports only the generic "wheel"; "military aircraft" is not stated in the caption and is dropped; fused "landing gear" is a genuine joint inference (caption says "tail wheel extended", image shows the wheel/aircraft) and is not copied from the other lists.
+  {{"text_concepts": ["baker [wn:baker.n.01]", "bakery [wn:bakery.n.01]"], "visual_concepts": ["baker [wn:baker.n.01]", "apron [wn:apron.n.01]", "oven [wn:oven.n.01]"], "fused_concepts": ["baking [wn:baking.n.02]"]}}
+  Why: "baker" is supported independently by the caption and by the image, so it may appear in both lists; "apron" and "oven" are visible but not stated in the caption, so they are visual only; "baking" is a genuine joint inference (caption says the baker is at work, image shows bread going into an oven) and is not copied from the other lists; no concept is inferred from the bakery's name or from the system role.
 
 Return ONLY valid and parsable JSON: {{"text_concepts": [], "visual_concepts": [], "fused_concepts": []}}.
 Each list item MUST be a string formatted as "<preferred_label> [<vocab>:<id>]". Return [] for a modality if no eligible taxonomy-grounded concepts remain.
