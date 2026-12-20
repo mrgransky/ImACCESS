@@ -10,7 +10,7 @@ TAXONOMY GROUNDING (STRICTLY REQUIRED):
   - Every extracted concept MUST be picked from a fixed, pre-existing human-curated taxonomy. Do NOT output free-form keywords.
   - Use ONLY the following controlled vocabularies:
 {taxonomy}
-  - You have NO taxonomy lookup tool and NO internet access. Cite an identifier ONLY if you are certain it exists in the cited vocabulary and that its preferred label matches exactly. If you are not certain, OMIT the concept: a missing concept is always better than a fabricated identifier.
+  - Cite an identifier ONLY if you are certain it exists in the cited vocabulary and that its preferred label matches exactly. If uncertain, OMIT the concept: a missing concept is always better than a fabricated identifier.
   - VERIFIED CANDIDATE LIST (authoritative when provided):
 {candidates}
   - Vocabulary preference: use WordNet for generic object/action/occupation concepts; use AAT or Iconclass for cultural-heritage, art-historical, or domain-specific concepts that WordNet does not cover. Do not output the same concept under more than one vocabulary.
