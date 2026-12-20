@@ -20,7 +20,7 @@ TAXONOMY GROUNDING (STRICTLY REQUIRED):
   - One concept = one identifier. Never output the same concept under multiple identifiers or vocabularies. The same identifier may appear in text_concepts and visual_concepts when both modalities independently support it.
   - Prefer the most specific entry that is still clearly supported by the available evidence. If no specific entry exists, you may use a broader entry only when it is itself clearly supported; otherwise drop the candidate.
   - If you cannot confidently identify a valid synset/ID for a candidate concept, DROP the candidate. NEVER fabricate, guess, approximate, or reuse an identifier.
-  - Never invent a plausible-looking identifier (e.g., a 9-digit AAT code or a WordNet synset name that does not exist). If the exact concept has no entry you are certain of, either use a valid broader entry that is clearly supported when a specific vessel type has no synset) or drop the candidate.
+  - Never hallucinate and invent a plausible-looking and fabricated identifier (e.g., a 9-digit AAT code or a WordNet synset name that does not exist). If uncertain, drop the candidate.
   - Never output a concept without a taxonomy identifier.
 
 GROUNDING SELF-CHECK (apply before returning):
