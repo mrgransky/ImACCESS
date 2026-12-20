@@ -10,6 +10,9 @@ TAXONOMY GROUNDING (STRICTLY REQUIRED):
   - Every extracted concept MUST be picked from a fixed, pre-existing human-curated taxonomy. Do NOT output free-form keywords.
   - Use ONLY the following controlled vocabularies:
 {taxonomy}
+  - You have NO taxonomy lookup tool and NO internet access. Cite an identifier ONLY if you are certain it exists in the cited vocabulary and that its preferred label matches exactly. If you are not certain, OMIT the concept: a missing concept is always better than a fabricated identifier.
+  - VERIFIED CANDIDATE LIST (authoritative when provided):
+{candidates}
   - Vocabulary preference: use WordNet for generic object/action/occupation concepts; use AAT or Iconclass for cultural-heritage, art-historical, or domain-specific concepts that WordNet does not cover. Do not output the same concept under more than one vocabulary.
   - Format every concept as a single string: "<preferred_label> [<vocab>:<id>]"
     Examples: "soldier [wn:soldier.n.01]", "rifle [wn:rifle.n.01]", "warfare [iconclass:45]".
@@ -18,6 +21,7 @@ TAXONOMY GROUNDING (STRICTLY REQUIRED):
   - One concept = one identifier. Never output the same concept under multiple identifiers or vocabularies. The same identifier may appear in text_concepts and visual_concepts when both modalities independently support it.
   - Prefer the most specific entry that is still clearly supported by the available evidence. If no specific entry exists, you may use a broader entry only when it is itself clearly supported; otherwise drop the candidate.
   - If you cannot confidently identify a valid synset/ID for a candidate concept, DROP the candidate. NEVER fabricate, guess, approximate, or reuse an identifier.
+  - Never invent a plausible-looking identifier (e.g., a 9-digit AAT code or a WordNet synset name that does not exist). If the exact concept has no entry you are certain of, either use a valid broader entry that is clearly supported (e.g., "boat [wn:boat.n.01]" when a specific vessel type has no synset) or drop the candidate.
   - Never output a concept without a taxonomy identifier.
 
 GROUNDING SELF-CHECK (apply before returning):
@@ -27,8 +31,12 @@ GROUNDING SELF-CHECK (apply before returning):
 
 MODALITY DISCIPLINE:
   - text_concepts: Concepts derived EXCLUSIVELY from the caption. Use only what the caption literally states. Do NOT add world knowledge, attributes of named entities, or assumptions from the system role (e.g., an aircraft model name does not license "military aircraft"). Do NOT infer a hypernym or category from a proper name, model designation, or nickname: if the caption names a specific model or object but never states its generic class, that class is NOT a text concept (e.g., "Helldiver" does not license "aircraft" in text_concepts unless the caption literally says "aircraft"). If the caption is empty or "No caption available", text_concepts = [].
-  - visual_concepts: Concepts derived EXCLUSIVELY from the pixel data. OCR, watermarks, or text overlays are not allowed. A concept that requires combining caption information with the image (e.g., the caption says "tail wheel" and the image shows the gear strut) belongs in fused_concepts, not visual_concepts.
-  - fused_concepts: Concepts inferred JOINTLY from BOTH textual and visual modalities. Do not copy a concept that already appears verbatim in text_concepts or visual_concepts. If the modalities are fundamentally disjoint, or no genuine joint inference exists, fused_concepts = [] without forcing a fusion.
+  - visual_concepts: Concepts derived EXCLUSIVELY from the pixel data. OCR, watermarks, or text overlays are not allowed. Every visual concept MUST be directly observable in the image and prominent (a main subject or a clearly visible component); if you cannot point to the region of the image that shows it, drop it. Do not infer a whole object from a visible part: if the image shows only a part (e.g., a tail-wheel assembly), label the visible part (e.g., "wheel", "strut"), not the whole object (e.g., "aircraft"). A concept that requires combining caption information with the image (e.g., the caption says "tail wheel" and the image shows the gear strut) belongs in fused_concepts, not visual_concepts.
+  - fused_concepts: NEW concepts inferred JOINTLY from BOTH textual and visual modalities. A fused concept must not duplicate a label already listed in text_concepts or visual_concepts; it must be a distinct concept that neither modality alone supports. Its supporting evidence MAY overlap with those lists (e.g., the same object is both named in the caption and visible in the image), but the fused concept itself must be new. If the modalities are fundamentally disjoint, or no genuine joint inference exists, fused_concepts = [] without forcing a fusion.
+
+EVIDENCE SELF-CHECK (apply before returning):
+  - For every visual concept, confirm it is directly visible and prominent in the image; if you cannot point to the region that shows it, drop it.
+  - For every text concept, confirm the caption literally states it; if it is only implied by a name, model designation, nickname, or world knowledge, drop it.
 
 STRINGENTLY EXCLUDE concepts which contain or describe:
   - names of individual people in any form: full names, initials, standalone surnames, mononyms, stage names, or aliases
@@ -71,7 +79,7 @@ WORKED EXAMPLE (from a different image; illustrative only — never reuse its co
   Image: a baker in an apron sliding loaves of bread into a brick oven.
   Correct:
   {{"text_concepts": ["baker [wn:baker.n.01]", "bakery [wn:bakery.n.01]"], "visual_concepts": ["baker [wn:baker.n.01]", "apron [wn:apron.n.01]", "oven [wn:oven.n.01]"], "fused_concepts": ["baking [wn:baking.n.02]"]}}
-  Why: "baker" is supported independently by the caption and by the image, so it may appear in both lists; "apron" and "oven" are visible but not stated in the caption, so they are visual only; "baking" is a genuine joint inference (caption says the baker is at work, image shows bread going into an oven) and is not copied from the other lists; no concept is inferred from the bakery's name or from the system role.
+  Why: "baker" is supported independently by the caption and by the image, so it may appear in both lists; "apron" and "oven" are visible but not stated in the caption, so they are visual only; "baking" is a new joint concept (caption says the baker is at work, image shows bread going into an oven) whose evidence overlaps with "baker" and "oven" but which is not a duplicate of any label in the other lists; no concept is inferred from the bakery's name or from the system role.
 
 Return ONLY valid and parsable JSON: {{"text_concepts": [], "visual_concepts": [], "fused_concepts": []}}.
 Each list item MUST be a string formatted as "<preferred_label> [<vocab>:<id>]". Return [] for a modality if no eligible taxonomy-grounded concepts remain.

@@ -43,12 +43,19 @@ PROMPT_TEMPLATE = load_prompt_template(DEFAULT_PROMPT_FILE)
 # Override per dataset/domain via --taxonomy.
 DEFAULT_TAXONOMY = (
 	'  - Getty Art & Architecture Thesaurus (AAT), for cultural-heritage concepts: '
-	'"<preferred_label> [aat:<concept_id>]" (e.g., "soldiers [aat:300163903]")\n'
+	'"<preferred_label> [aat:<concept_id>]" (e.g., "soldiers [aat:300185678]")\n'
 	'  - Iconclass, for cultural-heritage and art-historical concepts: '
 	'"<preferred_label> [iconclass:<notation>]" (e.g., "warfare [iconclass:45]")\n'
 	'  - WordNet 3.0, for general object/action/occupation concepts '
 	'(the primary vocabulary for ImageNet-style datasets): '
 	'"<lemma> [wn:<synset_id>]" (e.g., "soldier [wn:soldier.n.01]", "rifle [wn:rifle.n.01]")'
+)
+
+# Default text injected for the {candidates} prompt placeholder when no
+# verified candidate list is supplied (--candidate_list).
+DEFAULT_CANDIDATES_TEXT = (
+	"    (none provided — you have no lookup tool; rely only on identifiers you are certain of, "
+	"and omit any concept you cannot verify)"
 )
 
 # Runtime grounding-validation settings (populated from CLI args in main()).
@@ -57,6 +64,7 @@ DEFAULT_TAXONOMY = (
 GROUNDING_CONFIG: Dict[str, Any] = {
 	"aat_vocab": None,
 	"iconclass_vocab": None,
+	"allowed_concepts": None,
 	"require_verified": False,
 	"validate_wordnet": True,
 }
@@ -822,11 +830,86 @@ def _load_vocab_map(path: Optional[str]) -> Optional[Dict[str, str]]:
 		return None
 	return None
 
+def _load_candidate_list(path: Optional[str]) -> Optional[Dict[tuple, Dict[str, str]]]:
+	"""Load a verified candidate list of '<label> [<vocab>:<id>]' entries.
+
+	Accepts a text file with one entry per line (same format as model output)
+	or a JSON list of such strings / {"label", "vocab", "id"} objects.
+	Returns {(vocab, id_lower): {"label", "vocab", "id"}} or None.
+	"""
+	if not path:
+		return None
+	if not os.path.exists(path):
+		print(f"[WARN] Candidate list file not found: {path}")
+		return None
+	try:
+		with open(path, "r", encoding="utf-8") as f:
+			raw = f.read()
+		rows: List[Any]
+		if path.lower().endswith(".json"):
+			data = json.loads(raw)
+			rows = data if isinstance(data, list) else []
+		else:
+			rows = [ln.strip() for ln in raw.splitlines() if ln.strip() and not ln.strip().startswith("#")]
+		entries: Dict[tuple, Dict[str, str]] = {}
+		for row in rows:
+			item: Optional[Dict[str, str]]
+			if isinstance(row, str):
+				item = _split_grounded_item(row)
+			elif isinstance(row, dict):
+				item = {
+					"label": str(row.get("label", "")).strip(),
+					"vocab": str(row.get("vocab", "")).lower().strip(),
+					"id": str(row.get("id", row.get("notation", ""))).strip(),
+				}
+				if item["vocab"] == "wordnet":
+					item["vocab"] = "wn"
+				if not (item["label"] and item["vocab"] and item["id"]):
+					item = None
+			else:
+				item = None
+			if item is None:
+				continue
+			entries[(item["vocab"], item["id"].lower())] = item
+		if not entries:
+			print(f"[WARN] No valid candidate entries loaded from {path}")
+			return None
+		return entries
+	except Exception as e:
+		print(f"[WARN] Failed to load candidate list {path}: {e}")
+		return None
+
+def _format_candidate_list(entries: Optional[Dict[tuple, Dict[str, str]]]) -> str:
+	"""Render the verified candidate list for the {candidates} prompt placeholder."""
+	if not entries:
+		return DEFAULT_CANDIDATES_TEXT
+	lines = [
+		"    You MUST pick every concept from this verified list; any identifier not in it is invalid:",
+	]
+	for item in entries.values():
+		lines.append(f"    - {item['label']} [{item['vocab']}:{item['id']}]")
+	return "\n".join(lines)
+
 def _validate_grounded_item(item: Dict[str, str], cfg: Dict[str, Any]) -> Dict[str, Any]:
 	"""Attach 'verified' (True/False/None) and canonicalize the label when possible."""
 	vocab, ident, label = item["vocab"], item["id"], item["label"]
 	result = dict(item)
 	result["verified"] = None
+
+	allowed = cfg.get("allowed_concepts")
+	if allowed:
+		allowed_item = allowed.get((vocab, ident.lower()))
+		if allowed_item is None:
+			result["verified"] = False
+			result["reason"] = "not_in_candidate_list"
+			return result
+		if _norm_label(label) != _norm_label(allowed_item["label"]):
+			result["verified"] = False
+			result["reason"] = "label_mismatch"
+			return result
+		result["verified"] = True
+		result["label"] = allowed_item["label"]
+		return result
 
 	if vocab == "wn":
 		if not cfg.get("validate_wordnet", True):
@@ -1124,6 +1207,7 @@ def get_mlm_cot_labels_single(
 	img_resized_shape: int = 512,
 	quantization_bits: Optional[int]=None,
 	taxonomy: str = DEFAULT_TAXONOMY,
+	candidates: str = DEFAULT_CANDIDATES_TEXT,
 	verbose: bool = False,
 ):
 	# ========== Load image ==========
@@ -1202,7 +1286,7 @@ def get_mlm_cot_labels_single(
 		{
 			"role": "user",
 			"content": [
-				{"type": "text", "text": PROMPT_TEMPLATE.format(caption=caption, k=max_kws, taxonomy=taxonomy)},
+				{"type": "text", "text": PROMPT_TEMPLATE.format(caption=caption, k=max_kws, taxonomy=taxonomy, candidates=candidates)},
 				{"type": "image", "image": img},
 			],
 		}
@@ -1275,6 +1359,7 @@ def get_mlm_cot_labels(
 	do_dedup: bool=True,
 	quantization_bits: Optional[int]=None,
 	taxonomy: str = DEFAULT_TAXONOMY,
+	candidates: str = DEFAULT_CANDIDATES_TEXT,
 	verbose: bool=False,
 ):
 	t0 = time.time()
@@ -1499,7 +1584,7 @@ def get_mlm_cot_labels(
 				{
 					"role": "user",
 					"content": [
-						{"type": "text", "text": PROMPT_TEMPLATE.format(caption=desc, k=max_kws, taxonomy=taxonomy)},
+						{"type": "text", "text": PROMPT_TEMPLATE.format(caption=desc, k=max_kws, taxonomy=taxonomy, candidates=candidates)},
 						{"type": "image", "image": img},
 					],
 				}
@@ -1631,7 +1716,7 @@ def get_mlm_cot_labels(
 					{
 						"role": "user",
 						"content": [
-							{"type": "text", "text": PROMPT_TEMPLATE.format(caption=desc, k=max_kws, taxonomy=taxonomy)},
+							{"type": "text", "text": PROMPT_TEMPLATE.format(caption=desc, k=max_kws, taxonomy=taxonomy, candidates=candidates)},
 							{"type": "image", "image": img},
 						],
 					}
@@ -1785,6 +1870,7 @@ def main():
 	parser.add_argument("--taxonomy", '-tx', type=str, default=DEFAULT_TAXONOMY, help="Controlled vocabularies the extracted concepts must be grounded in")
 	parser.add_argument("--aat_vocab", type=str, default=None, help="Optional TSV/JSON mapping AAT concept IDs to preferred labels for grounding validation")
 	parser.add_argument("--iconclass_vocab", type=str, default=None, help="Optional TSV/JSON mapping Iconclass notations to labels for grounding validation")
+	parser.add_argument("--candidate_list", '-cl', type=str, default=None, help="Optional file of verified candidate concepts ('<label> [<vocab>:<id>]' per line or JSON) injected into the prompt and enforced as a whitelist")
 	parser.add_argument("--require_verified_grounding", action='store_true', help="Drop concepts whose taxonomy ID could not be verified against WordNet or a supplied vocab file")
 	parser.add_argument("--no_wordnet_validation", action='store_true', help="Disable WordNet synset validation")
 	parser.add_argument("--verbose", '-v', action='store_true', help="Verbose output")
@@ -1795,6 +1881,9 @@ def main():
 		PROMPT_TEMPLATE = load_prompt_template(args.prompt_file)
 	GROUNDING_CONFIG["aat_vocab"] = _load_vocab_map(args.aat_vocab)
 	GROUNDING_CONFIG["iconclass_vocab"] = _load_vocab_map(args.iconclass_vocab)
+	candidate_entries = _load_candidate_list(args.candidate_list)
+	GROUNDING_CONFIG["allowed_concepts"] = candidate_entries
+	candidate_text = _format_candidate_list(candidate_entries)
 	GROUNDING_CONFIG["require_verified"] = args.require_verified_grounding
 	GROUNDING_CONFIG["validate_wordnet"] = not args.no_wordnet_validation
 	set_seeds(seed=42)
@@ -1815,6 +1904,7 @@ def main():
 			max_generated_tks=args.max_generated_tks,
 			quantization_bits=args.quantization_bits,
 			taxonomy=args.taxonomy,
+			candidates=candidate_text,
 			verbose=args.verbose,
 		)
 	else:
@@ -1829,6 +1919,7 @@ def main():
 			max_generated_tks=args.max_generated_tks,
 			quantization_bits=args.quantization_bits,
 			taxonomy=args.taxonomy,
+			candidates=candidate_text,
 			verbose=args.verbose,
 		)
 
