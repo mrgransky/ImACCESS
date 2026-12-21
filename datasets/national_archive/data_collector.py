@@ -453,7 +453,7 @@ def get_dframe(query: str, docs: List[Dict] = None, verbose: bool = False) -> Op
 				if query not in doc_title.lower() and query not in doc_description.lower():
 					skip_stats["query_not_in_text"] += 1
 					if verbose:
-						print(f"[SKIP #{idx+1:7d}][NAID: {na_identifier}] Query '{query}' neither in title nor description")
+						print(f"[SKIP #{idx+1:7d}] NAID: {na_identifier:<15} Query {query!r:<40} neither in title nor description")
 					continue
 
 				# Survived all filters
