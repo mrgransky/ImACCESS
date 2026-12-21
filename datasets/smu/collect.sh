@@ -8,9 +8,9 @@
 #SBATCH --nodes=1
 #SBATCH --ntasks=1
 #SBATCH --cpus-per-task=10
-#SBATCH --mem=8G
-#SBATCH --partition=medium
-#SBATCH --time=0-07:00:00
+#SBATCH --mem=12G
+#SBATCH --partition=interactive
+#SBATCH --time=0-05:00:00
 
 user="`whoami`"
 stars=$(printf '%*s' 100 '')
