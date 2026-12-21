@@ -1244,7 +1244,7 @@ def get_mlm_cot_labels_single(
 	max_generated_tks: int,
 	max_kws: int,
 	caption: str,
-	img_resized_shape: int = 512,
+	img_resized_shape: int,
 	quantization_bits: Optional[int]=None,
 	taxonomy: str = DEFAULT_TAXONOMY,
 	candidates: str = DEFAULT_CANDIDATES_TEXT,
@@ -1897,15 +1897,16 @@ def get_mlm_cot_labels(
 @measure_execution_time
 def main():
 	parser = argparse.ArgumentParser(description="VLLM-instruct-based keyword annotation for Historical Dataset")
+
 	parser.add_argument("--csv_file", '-csv', type=str, default=None, help="Path to the metadata CSV file")
 	parser.add_argument("--image_path", '-i', type=str, default=None, help="img path [or URL]")
 	parser.add_argument("--caption", '-c', type=str, default=None, help="caption")
-	parser.add_argument("--model_id", '-mlm', type=str, default="Qwen/Qwen2-VL-2B-Instruct", help="HuggingFace Vision-Language model ID")
+	parser.add_argument("--model_id", '-mlm', type=str, default="Qwen/Qwen3.5-2B", help="HuggingFace Vision-Language model ID")
 	parser.add_argument("--device", '-dv', type=str, default="cuda:0" if torch.cuda.is_available() else "cpu", help="Device('cuda:0' or 'cpu')")
 	parser.add_argument("--num_workers", '-nw', type=int, default=8, help="Number of workers for parallel processing")
 	parser.add_argument("--batch_size", '-bs', type=int, default=2, help="Batch size for processing")
 	parser.add_argument("--max_keywords", '-mkw', type=int, default=3, help="Max number of keywords to extract")
-	parser.add_argument("--max_generated_tks", '-mgt', type=int, default=1024, help="Max number of generated tokens")
+	parser.add_argument("--max_generated_tks", '-mgt', type=int, default=512, help="Max number of generated tokens")
 	parser.add_argument("--quantization_bits", '-qb', type=int, default=None, help="Quantization bits")
 	parser.add_argument("--prompt_file", '-pf', type=str, default=DEFAULT_PROMPT_FILE, help="Path to the prompt template .txt file")
 	parser.add_argument("--taxonomy", '-tx', type=str, default=DEFAULT_TAXONOMY, help="Controlled vocabularies the extracted concepts must be grounded in")
@@ -1916,6 +1917,7 @@ def main():
 	parser.add_argument("--no_wordnet_validation", action='store_true', help="Disable WordNet synset validation")
 	parser.add_argument("--verbose", '-v', action='store_true', help="Verbose output")
 	parser.add_argument("--tgm_vocab", type=str, default=None, help="Optional TSV/JSON mapping TGM IDs to preferred labels")
+
 	args = parser.parse_args()
 
 	if args.prompt_file != DEFAULT_PROMPT_FILE:
