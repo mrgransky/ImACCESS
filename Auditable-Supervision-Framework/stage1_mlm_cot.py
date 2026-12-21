@@ -45,7 +45,7 @@ PROMPT_TEMPLATE = load_prompt_template(DEFAULT_PROMPT_FILE)
 DEFAULT_TAXONOMY = (
 	'  - WordNet 3.0 (NLTK synset names), for generic objects, actions, and occupations: '
 	'"<lemma> [wn:<synset_name>]", where <lemma> is one of the synset\'s lemmas with '
-	'underscores replaced by spaces (e.g., "tank [wn:tank.n.01]")\n'
+	'underscores replaced by spaces\n'
 	'  - Library of Congress Thesaurus for Graphic Materials (TGM), for photographic or '
 	'documentary subject terms not covered by WordNet: '
 	'"<preferred_label> [tgm:tgm<6-digit id>]"\n'
@@ -58,7 +58,6 @@ DEFAULT_TAXONOMY = (
 
 # Default text injected for the {candidates} prompt placeholder when no
 # verified candidate list is supplied (--candidate_list).
-# DEFAULT_CANDIDATES_TEXT = ("    (none provided — you have no lookup tool; rely only on identifiers you are confidently certain of, and omit any concept you cannot verify)")
 DEFAULT_CANDIDATES_TEXT = ("    (unavailable — you have no lookup tool; rely only on identifiers you can confidently validate and discard unverified concepts)")
 
 # Runtime grounding-validation settings (populated from CLI args in main()).
