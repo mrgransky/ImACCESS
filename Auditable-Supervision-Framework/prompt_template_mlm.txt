@@ -50,22 +50,13 @@ STRINGENTLY EXCLUDE concepts which contain or describe:
   - nationalities, ethnicities, or religions
   - image types or characteristics
   - generic concepts lacking detail
-  - purely demographic descriptors without contextual role
+  - demographic descriptors without contextual role
   - underscores, snake_case, camelCase, kebab-case, slashes, or punctuation to join words
-
-NAMED-ENTITY HANDLING:
-  - Whenever the caption or image names specific people, generalize to their observable uniforms, clothing, tools, occupations, roles, or activities instead of any personal name; return [] if no other visually grounded concepts remain.
-  - Named objects (vehicles, aircraft, ships, buildings, brands) are excluded as names. Keep only the generic concept that the caption or image explicitly supports, never the name or its inferred attributes.
-
-COLOR HANDLING:
-  - Remove color only if it is purely descriptive (white truck, blue sky).
-  - Preserve color terms when they are part of a standardized or semantic label (Red Cross, Blue Cross gas shell, Green Berets).
 
 VISUAL MODALITY PROHIBITION:
   - NEVER identify or name any individual person, portrait subject, historical figure, monarch, or political or military leader, even if visually recognizable from appearance alone or from visible lettering.
   - NEVER derive a concept from any written text, watermark, lettering, inscription, or marking visible in the image. Describe only what is visually recognizable.
   - Discard any candidate concept that matches or paraphrases visible lettering before output.
-  - Do not output background/environment concepts that are not prominent or specific.
 
 Return ONLY valid and parsable JSON: {{"text_concepts": [], "visual_concepts": [], "fused_concepts": []}}.
 Each list item MUST be a string formatted as "<preferred_label> [<vocab>:<id>]". Return [] for a modality if no eligible taxonomy-grounded concepts remain.
