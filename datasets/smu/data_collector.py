@@ -37,6 +37,7 @@ parser.add_argument('--img_mean_std', action='store_true', help='calculate image
 parser.add_argument('--val_split_pct', '-vsp', type=float, default=0.35, help='Validation Split Percentage')
 parser.add_argument('--thumbnail_size', type=parse_tuple, default=None, help='Thumbnail size (width, height) in pixels')
 parser.add_argument('--seed', '-s', type=int, default=42, help='Random seed')
+parser.add_argument('--offline_hits_only', action='store_true', help='Use only cached hits/df_query_*.gz files and skip live SMU API calls')
 parser.add_argument('--verbose', '-v', action='store_true', help='Verbose mode')
 
 args, unknown = parser.parse_known_args()
@@ -49,7 +50,7 @@ SMU_BASE_URL:str = "https://digitalcollections.smu.edu/digital"
 CUSTOMIZED_COLLECTIONS: list = [
 	"apnd", "aaf", "outler", "ald", "alv", "han", "wsw", "lav", "bml", "other", "civ", "cooke", "pwl", "mbc", "eaa", "wlrd", "fjd", "gcp", "gcd", "white", "wlg", "kil", "jcc", "jhv", "mcs", "UKMeth", "mex", "ngc", "nam", "ptr", "rwy", "stn", "ryr", "rdoh", "tex", "bridhist", "haws", "wes", "wrl"
 ]
-FORBIDDEN_DOCUMENT_FORMATS ="Letter Watercolors Paintings Copperwork Porcelain enamel Lithographs Tempera paintings Promotional materials Manuscripts Front cover Back cover Forms Documents Bibles Posters Currency Lyric poetry Real photographic postcards Newspapers Periodicals Viewbooks Book covers Postcards Pamphlets Scrapbooks Drawings Pencil works Metalwork Brasswork Correspondence Letters Timetables Ephemera Tickets Cards Maps Sketchbook Badges Slides Reproductions typed document 	Woodcuts Broadsides Relief prints Medals, Memorabilia Advertisements Matchcovers"
+FORBIDDEN_DOCUMENT_FORMATS = "Letter Watercolors Paintings Copperwork Porcelain enamel Lithographs Tempera paintings Promotional materials Manuscripts Front cover Back cover Forms Documents Bibles Posters Currency Lyric poetry Real photographic postcards Newspapers Periodicals Viewbooks Book covers Postcards Pamphlets Scrapbooks Drawings Pencil works Metalwork Brasswork Correspondence Letters Timetables Ephemera Tickets Cards Maps Sketchbook Badges Slides Reproductions typed document Woodcuts Broadsides Relief prints Medals, Memorabilia Advertisements Matchcovers"
 CUSTOMIZED_COLLECTIONS_STR: str = "!".join(CUSTOMIZED_COLLECTIONS)
 FIGURE_SIZE = (12, 9)
 DPI = 350
@@ -66,8 +67,10 @@ with open(os.path.join(MISC_DIR, 'query_labels.txt'), 'r') as file_:
 search_labels = list(set([lbl.lower() for lbl in search_labels]))
 
 headers = {
+	'User-Agent': 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
+	'Referer': 'https://digitalcollections.smu.edu/digital/',
 	'Content-type': 'application/json',
-	'Accept': 'application/json; text/plain; */*',
+	'Accept': 'application/json, text/plain, */*',
 	'Cache-Control': 'no-cache',
 	'Connection': 'keep-alive',
 	'Pragma': 'no-cache',
@@ -394,13 +397,18 @@ def main():
 			try:
 				df = load_pickle(fpath=df_fpth)
 			except Exception as e:
-				print(f"<!> {e}")
-				df = get_dframe(
-					query=qv,
-					start_date=args.start_date,
-					end_date=args.end_date,
-					df_file_path=df_fpth,
-				)
+				if args.offline_hits_only:
+					if args.verbose:
+						print(f"[OFFLINE] Skipping uncached query: {qv}")
+					df = None
+				else:
+					print(f"<!> {e}")
+					df = get_dframe(
+						query=qv,
+						start_date=args.start_date,
+						end_date=args.end_date,
+						df_file_path=df_fpth,
+					)
 
 			if df is not None:
 				dfs.append(df)
@@ -412,9 +420,20 @@ def main():
 		# 	fname=searched_listed_dfs_fpth
 		# )
 
+	if not dfs:
+		raise RuntimeError(
+			f"No query DataFrames were collected (0/{len(search_labels)} succeeded). "
+			"Check the HTTP errors above (e.g., 403 Forbidden from digitalcollections.smu.edu)."
+		)
+
 	print(f"\nConcatinating {len(dfs)} x {type(dfs[0])} dfs ...")
 	df_merged_raw = pd.concat(dfs, ignore_index=True)
-	print(f">> Concatinated dfs: {df_merged_raw.shape}")
+	if "img_path" in df_merged_raw.columns:
+		df_merged_raw["img_path"] = df_merged_raw["img_path"].apply(
+			lambda p: os.path.join(IMAGE_DIRECTORY, os.path.basename(str(p)))
+			if pd.notna(p) and str(p).strip() else p
+		)
+	print(f">> Concatinated dfs: {df_merged_raw.shape} (img_path rebased to {IMAGE_DIRECTORY})")
 
 	json_file_path = os.path.join(MISC_DIR, 'canonical_labels.json')
 	print(f"<!> Replacing labels with canonical terms from {json_file_path}")

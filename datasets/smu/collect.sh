@@ -7,10 +7,10 @@
 #SBATCH --mail-type=END,FAIL
 #SBATCH --nodes=1
 #SBATCH --ntasks=1
-#SBATCH --cpus-per-task=20
-#SBATCH --mem=16G
+#SBATCH --cpus-per-task=10
+#SBATCH --mem=8G
 #SBATCH --partition=medium
-#SBATCH --time=0-09:00:00
+#SBATCH --time=0-07:00:00
 
 user="`whoami`"
 stars=$(printf '%*s' 100 '')
@@ -48,6 +48,7 @@ python -u data_collector.py \
 	--historgram_bin 60 \
 	--img_mean_std \
 	--thumbnail_size 512,512 \
+	--offline_hits_only \
 	--verbose
 
 done_txt="$user finished Slurm job: `date`"
