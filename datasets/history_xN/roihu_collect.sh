@@ -9,7 +9,7 @@
 #SBATCH --ntasks=1
 #SBATCH --cpus-per-task=20
 #SBATCH --mem=46G
-#SBATCH --partition=small
+#SBATCH --partition=interactive
 #SBATCH --time=0-06:00:00
 
 set -euo pipefail
