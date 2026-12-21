@@ -14,7 +14,7 @@ TAXONOMY GROUNDING (STRICTLY REQUIRED):
   - Format precisely each concept as: "<label> [<vocab>:<id>]", copying label and identifier exactly as they appear in the candidate list.
   - One concept = one identifier: never express the same concept under multiple identifiers or vocabularies. The same identifier may appear in both text_concepts and visual_concepts if each modality independently supports it.
   - Never hallucinate and invent a fabricated identifier. If uncertain, drop the candidate.
-  - Never output a concept without a taxonomy identifier.
+  - Concepts without a taxonomy identifier must be ignored.
 
 GROUNDING SELF-CHECK before returning:
   - For every item, verify that (a) the identifier exists in the cited vocabulary, (b) the label is the exact preferred label of that identifier, and (c) the identifier has not been used for any other label.
