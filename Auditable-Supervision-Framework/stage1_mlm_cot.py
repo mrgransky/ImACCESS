@@ -1905,7 +1905,7 @@ def main():
 	parser.add_argument("--num_workers", '-nw', type=int, default=8, help="Number of workers for parallel processing")
 	parser.add_argument("--batch_size", '-bs', type=int, default=2, help="Batch size for processing")
 	parser.add_argument("--max_keywords", '-mkw', type=int, default=3, help="Max number of keywords to extract")
-	parser.add_argument("--max_generated_tks", '-mgt', type=int, default=512, help="Max number of generated tokens")
+	parser.add_argument("--max_generated_tks", '-mgt', type=int, default=1024, help="Max number of generated tokens")
 	parser.add_argument("--quantization_bits", '-qb', type=int, default=None, help="Quantization bits")
 	parser.add_argument("--prompt_file", '-pf', type=str, default=DEFAULT_PROMPT_FILE, help="Path to the prompt template .txt file")
 	parser.add_argument("--taxonomy", '-tx', type=str, default=DEFAULT_TAXONOMY, help="Controlled vocabularies the extracted concepts must be grounded in")
