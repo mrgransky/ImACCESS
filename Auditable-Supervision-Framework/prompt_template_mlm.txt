@@ -14,13 +14,13 @@ TAXONOMY GROUNDING (STRICTLY REQUIRED):
   - Use the definitions to choose the correct sense. Pick an entry only if the evidence supports that meaning.
   - Vocabulary routing: WordNet for generic objects, actions, and occupations; TGM for photographic or documentary subject terms not covered by WordNet; AAT for materials, object types, and cultural-heritage concepts not covered by WordNet or TGM; Iconclass only for scene-level or iconographic subjects.
   - Format precisely each concept as: "<label> [<vocab>:<id>]", copying label and identifier exactly as they appear in the candidate list.
-  - One concept = one identifier: never express the same concept under two identifiers or vocabularies. The same identifier may appear in both text_concepts and visual_concepts if each modality independently supports it.
-  - Prefer the most specific supported entry; use a broader entry only if the specific one is not supported.
-  - If no candidate fits a concept you observe, do not force a match; [list it in "unmatched" as plain text | omit it].
+  - One concept = one identifier: never express the same concept under multiple identifiers or vocabularies. The same identifier may appear in both text_concepts and visual_concepts if each modality independently supports it.
+  - Never hallucinate and invent a fabricated identifier. If uncertain, drop the candidate.
+  - Never output a concept without a taxonomy identifier.
 
-SELF-CHECK before returning:
-  - Every item appears in the candidate list exactly as written.
-  - No identifier is used twice within the same field, and no concept appears under two identifiers.
+GROUNDING SELF-CHECK before returning:
+  - For every item, verify that (a) the identifier exists in the cited vocabulary, (b) the label is the exact preferred label of that identifier, and (c) the identifier has not been used for any other label.
+  - If any check fails, drop the item rather than guessing.
 
 MODALITY DISCIPLINE:
   - text_concepts: Concepts derived EXCLUSIVELY from the caption. Use only what the caption literally states. Do NOT add world knowledge, attributes of named entities, or assumptions from the system role. Do NOT infer a hypernym or category from a proper name, model designation, or nickname: if the caption names a specific model or object but never states its generic class, that class is NOT a text concept. If the caption is empty or "No caption available", text_concepts = [].
@@ -28,8 +28,7 @@ MODALITY DISCIPLINE:
   - fused_concepts: NEW concepts inferred JOINTLY from BOTH textual and visual modalities. A fused concept must not duplicate a label already listed in text_concepts or visual_concepts; it must be a distinct concept that neither modality alone supports. Its supporting evidence MAY overlap with those lists, but the fused concept itself must be new. If the modalities are fundamentally disjoint, or no genuine joint inference exists, fused_concepts = [] without forcing a fusion.
 
 EVIDENCE SELF-CHECK (apply before returning):
-  - For every visual concept, confirm it is directly visible and prominent in the image; if you cannot point to the region that shows it, drop it.
-  - For every visual concept, ask whether the image shows the whole object or only a part: if only a part, drop the whole-object label and keep only the visible parts.
+  - For every visual concept, confirm it is directly visible and prominent in the image; if uncertain, discard it.
   - For every text concept, confirm the caption literally states it; if it is only implied by a name, model designation, nickname, or world knowledge, drop it.
 
 STRINGENTLY EXCLUDE concepts which contain or describe:
