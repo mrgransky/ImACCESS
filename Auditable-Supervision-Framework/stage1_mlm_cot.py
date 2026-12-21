@@ -58,10 +58,8 @@ DEFAULT_TAXONOMY = (
 
 # Default text injected for the {candidates} prompt placeholder when no
 # verified candidate list is supplied (--candidate_list).
-DEFAULT_CANDIDATES_TEXT = (
-	"    (none provided — you have no lookup tool; rely only on identifiers you are certain of, "
-	"and omit any concept you cannot verify)"
-)
+# DEFAULT_CANDIDATES_TEXT = ("    (none provided — you have no lookup tool; rely only on identifiers you are confidently certain of, and omit any concept you cannot verify)")
+DEFAULT_CANDIDATES_TEXT = ("    (unavailable — you have no lookup tool; rely only on identifiers you are confidently validate and discard unverified concepts)")
 
 # Runtime grounding-validation settings (populated from CLI args in main()).
 # WordNet IDs are validated with NLTK when available; AAT/Iconclass IDs are
