@@ -78,6 +78,11 @@ AAT_RECORD_URL = "https://vocab.getty.edu/aat/{aat_id}.json"
 AAT_LABEL_CACHE_FILE = os.path.join(str(cache_directory), "aat_id_to_label.json")
 _AAT_LABEL_CACHE: Optional[Dict[str, Optional[str]]] = None
 
+# Library of Congress TGM label lookup: tgm_id -> label, built once and cached on disk.
+TGM_RECORD_URL = "https://id.loc.gov/vocabulary/graphicMaterials/{tgm_id}.json"
+TGM_LABEL_CACHE_FILE = os.path.join(str(cache_directory), "tgm_id_to_label.json")
+_TGM_LABEL_CACHE: Optional[Dict[str, Optional[str]]] = None
+
 def _check_path(p):
 	if isinstance(p, str) and os.path.exists(p):
 		return p
@@ -897,6 +902,92 @@ def get_aat_label(aat_id: str, cache_path: Optional[str] = None, timeout: int = 
 			json.dump(_AAT_LABEL_CACHE, f, ensure_ascii=False, indent=1, sort_keys=True)
 	except Exception as e:
 		print(f"[WARN] Failed to write AAT label cache {cache_file}: {e}")
+	return label
+
+def _jsonld_literal(value: Any) -> Optional[str]:
+	"""Return the first '@value' string from a JSON-LD literal or list of literals."""
+	if isinstance(value, list):
+		for v in value:
+			lit = _jsonld_literal(v)
+			if lit:
+				return lit
+		return None
+	if isinstance(value, dict):
+		v = value.get("@value")
+		return str(v).strip() if v is not None else None
+	if isinstance(value, str):
+		return value.strip()
+	return None
+
+def get_tgm_label(tgm_id: str, cache_path: Optional[str] = None, timeout: int = 15) -> Optional[str]:
+	"""Return the Library of Congress TGM label for an extracted TGM ID, or None.
+
+	The tgm_id -> label map is loaded once from a JSON cache file and updated
+	on cache misses by fetching the record from id.loc.gov
+	(https://id.loc.gov/vocabulary/graphicMaterials/<id>.json). 404s are cached
+	as None. Variant (nonpostable) records return their own variant label; use
+	the 'useInstead' authority ID for the preferred term.
+	"""
+	global _TGM_LABEL_CACHE
+	cache_file = cache_path or TGM_LABEL_CACHE_FILE
+	if _TGM_LABEL_CACHE is None:
+		_TGM_LABEL_CACHE = {}
+		if os.path.exists(cache_file):
+			try:
+				with open(cache_file, "r", encoding="utf-8") as f:
+					_TGM_LABEL_CACHE = json.load(f)
+			except Exception as e:
+				print(f"[WARN] Failed to load TGM label cache {cache_file}: {e}")
+				_TGM_LABEL_CACHE = {}
+
+	key = str(tgm_id).strip().lower()
+	if key.startswith("tgm:"):
+		key = key[4:]
+	key = key.rstrip("/").rsplit("/", 1)[-1]
+	if key.endswith(".json"):
+		key = key[:-5]
+	if key.isdigit():
+		key = f"tgm{int(key):06d}"
+	if not re.fullmatch(r"tgm\d+", key):
+		return None
+
+	if key in _TGM_LABEL_CACHE:
+		return _TGM_LABEL_CACHE[key]
+
+	label = None
+	try:
+		r = requests.get(TGM_RECORD_URL.format(tgm_id=key), timeout=timeout)
+		if r.status_code == 200:
+			graph = r.json()
+			if isinstance(graph, dict):
+				graph = [graph]
+			record = None
+			for node in graph or []:
+				if isinstance(node, dict) and str(node.get("@id", "")).rstrip("/").endswith("/" + key):
+					record = node
+					break
+			if record is not None:
+				for field in (
+					"http://www.w3.org/2004/02/skos/core#prefLabel",
+					"http://www.loc.gov/mads/rdf/v1#authoritativeLabel",
+					"http://www.w3.org/2008/05/skos-xl#literalForm",
+				):
+					label = _jsonld_literal(record.get(field))
+					if label:
+						break
+		elif r.status_code != 404:
+			print(f"[WARN] TGM lookup failed for {key}: HTTP {r.status_code}")
+			return None
+	except Exception as e:
+		print(f"[WARN] TGM lookup failed for {key}: {type(e).__name__}: {e}")
+		return None
+
+	_TGM_LABEL_CACHE[key] = label
+	try:
+		with open(cache_file, "w", encoding="utf-8") as f:
+			json.dump(_TGM_LABEL_CACHE, f, ensure_ascii=False, indent=1, sort_keys=True)
+	except Exception as e:
+		print(f"[WARN] Failed to write TGM label cache {cache_file}: {e}")
 	return label
 
 def _load_candidate_list(path: Optional[str]) -> Optional[Dict[tuple, Dict[str, str]]]:
