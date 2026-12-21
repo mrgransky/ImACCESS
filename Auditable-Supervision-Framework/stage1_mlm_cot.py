@@ -52,7 +52,7 @@ DEFAULT_TAXONOMY = (
 	'  - Getty Art & Architecture Thesaurus (AAT), for materials, object types, and '
 	'cultural-heritage concepts not covered by WordNet or TGM: '
 	'"<preferred_label> [aat:300<6-digit id>]"\n'
-	'  - Iconclass, ONLY for scene-level or iconographic subjects: '
+	'  - Iconclass, for scene-level or iconographic subjects: '
 	'"<preferred_label> [iconclass:<notation>]"'
 )
 
