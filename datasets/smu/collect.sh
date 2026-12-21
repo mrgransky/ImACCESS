@@ -10,7 +10,7 @@
 #SBATCH --cpus-per-task=20
 #SBATCH --mem=16G
 #SBATCH --partition=medium
-#SBATCH --time=0-15:00:00
+#SBATCH --time=0-09:00:00
 
 user="`whoami`"
 stars=$(printf '%*s' 100 '')
