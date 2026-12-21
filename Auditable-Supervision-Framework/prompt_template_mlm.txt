@@ -9,8 +9,7 @@ CONCEPT ELIGIBILITY:
 TAXONOMY GROUNDING (STRICTLY REQUIRED):
   - Every concept MUST be chosen from the CANDIDATE LIST below. Do NOT output free-form keywords or any identifier not in the list.
   - Allowed vocabularies: {taxonomy}
-  - CANDIDATE LIST (each entry: label [vocab:id]: definition):
-{candidates}
+  - CANDIDATE LIST (each entry: label [vocab:id]: definition): {candidates}
   - Use the definitions to choose the correct sense. Pick an entry only if the evidence supports that meaning.
   - Vocabulary routing: WordNet for generic objects, actions, and occupations; TGM for photographic or documentary subject terms not covered by WordNet; AAT for materials, object types, and cultural-heritage concepts not covered by WordNet or TGM; Iconclass only for scene-level or iconographic subjects.
   - Format precisely each concept as: "<label> [<vocab>:<id>]", copying label and identifier exactly as they appear in the candidate list.
