@@ -1,7 +1,6 @@
 Given an image and its caption, extract **NO MORE THAN {k}** most prominent, concrete and visually grounded concepts per modality (text, visual, fused).
 
 CONCEPT ELIGIBILITY:
-  - Prefer concrete, visually grounded concepts.
   - Prioritize multi-word concepts whenever they are valid taxonomy entries.
   - The caption may contain typos, misprints, or machine-translation errors. Misspelled, malformed or corrupted concepts (in any form) MUST be skipped.
   - If the caption or image lacks sufficient information, returning fewer concepts or even an empty list [] is better than outputting excluded or ungrounded concepts.
@@ -24,7 +23,7 @@ GROUNDING SELF-CHECK before returning:
 MODALITY DISCIPLINE:
   - text_concepts: Concepts derived EXCLUSIVELY from the caption. Use only what the caption literally states. Do NOT add world knowledge, attributes of named entities, or assumptions from the system role. Do NOT infer a hypernym or category from a proper name, model designation, or nickname: if the caption names a specific model or object but never states its generic class, that class is NOT a text concept. If the caption is empty or "No caption available", text_concepts = [].
   - visual_concepts: Concepts derived EXCLUSIVELY from the pixel data. OCR, watermarks, or text overlays are not allowed. Every visual concept MUST be directly observable in the image and prominent (a main subject or a clearly visible component); if you cannot point to the region of the image that shows it, drop it. Do not infer a whole object from a visible part: if the image shows only a part, label the visible part, not the whole object. A concept that requires combining caption information with the image belongs in fused_concepts, not visual_concepts.
-  - fused_concepts: NEW concepts inferred JOINTLY from BOTH textual and visual modalities. A fused concept must not duplicate a label already listed in text_concepts or visual_concepts; it must be a distinct concept that neither modality alone supports. Its supporting evidence MAY overlap with those lists, but the fused concept itself must be new. If the modalities are fundamentally disjoint, or no genuine joint inference exists, fused_concepts = [] without forcing a fusion.
+  - fused_concepts: NEW concepts inferred JOINTLY from BOTH textual and visual modalities. A fused concept must not naively duplicate a label already listed in text_concepts or visual_concepts; it must be a distinct concept that neither modality alone supports. Its supporting evidence MAY overlap with those lists, but the fused concept itself must be new. If the modalities are fundamentally disjoint, or no genuine joint inference exists, fused_concepts = [] without forcing a fusion.
 
 EVIDENCE SELF-CHECK (apply before returning):
   - For every visual concept, confirm it is directly visible and prominent in the image; if uncertain, discard it.
