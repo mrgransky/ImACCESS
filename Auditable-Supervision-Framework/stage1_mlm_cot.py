@@ -73,6 +73,11 @@ GROUNDING_CONFIG: Dict[str, Any] = {
 	"validate_wordnet": True,
 }
 
+# Getty AAT label lookup: aat_id -> preferred label, built once and cached on disk.
+AAT_RECORD_URL = "https://vocab.getty.edu/aat/{aat_id}.json"
+AAT_LABEL_CACHE_FILE = os.path.join(str(cache_directory), "aat_id_to_label.json")
+_AAT_LABEL_CACHE: Optional[Dict[str, Optional[str]]] = None
+
 def _check_path(p):
 	if isinstance(p, str) and os.path.exists(p):
 		return p
@@ -833,6 +838,66 @@ def _load_vocab_map(path: Optional[str]) -> Optional[Dict[str, str]]:
 		print(f"[WARN] Failed to load vocabulary file {path}: {e}")
 		return None
 	return None
+
+def get_aat_label(aat_id: str, cache_path: Optional[str] = None, timeout: int = 15) -> Optional[str]:
+	"""Return the preferred Getty AAT label for an extracted AAT ID, or None.
+
+	The aat_id -> label map is loaded once from a JSON cache file and updated
+	on cache misses by fetching the record from Getty's Linked Art JSON
+	endpoint (https://vocab.getty.edu/aat/<id>.json). 404s are cached as None.
+	"""
+	global _AAT_LABEL_CACHE
+	cache_file = cache_path or AAT_LABEL_CACHE_FILE
+	if _AAT_LABEL_CACHE is None:
+		_AAT_LABEL_CACHE = {}
+		if os.path.exists(cache_file):
+			try:
+				with open(cache_file, "r", encoding="utf-8") as f:
+					_AAT_LABEL_CACHE = json.load(f)
+			except Exception as e:
+				print(f"[WARN] Failed to load AAT label cache {cache_file}: {e}")
+				_AAT_LABEL_CACHE = {}
+
+	key = str(aat_id).strip()
+	if key.lower().startswith("aat:"):
+		key = key[4:]
+	key = key.rstrip("/").rsplit("/", 1)[-1]
+	if key.lower().endswith(".json"):
+		key = key[:-5]
+	if not key.isdigit():
+		return None
+
+	if key in _AAT_LABEL_CACHE:
+		return _AAT_LABEL_CACHE[key]
+
+	label = None
+	try:
+		r = requests.get(AAT_RECORD_URL.format(aat_id=key), timeout=timeout)
+		if r.status_code == 200:
+			record = r.json()
+			for node in record.get("identified_by", []) or []:
+				if not isinstance(node, dict) or node.get("type") != "Name":
+					continue
+				roles = {c.get("_label") for c in node.get("classified_as", []) or [] if isinstance(c, dict)}
+				if "preferred term" in roles and node.get("content"):
+					label = str(node["content"]).strip()
+					break
+			if label is None and record.get("_label"):
+				label = str(record["_label"]).strip()
+		elif r.status_code != 404:
+			print(f"[WARN] Getty AAT lookup failed for {key}: HTTP {r.status_code}")
+			return None
+	except Exception as e:
+		print(f"[WARN] Getty AAT lookup failed for {key}: {type(e).__name__}: {e}")
+		return None
+
+	_AAT_LABEL_CACHE[key] = label
+	try:
+		with open(cache_file, "w", encoding="utf-8") as f:
+			json.dump(_AAT_LABEL_CACHE, f, ensure_ascii=False, indent=1, sort_keys=True)
+	except Exception as e:
+		print(f"[WARN] Failed to write AAT label cache {cache_file}: {e}")
+	return label
 
 def _load_candidate_list(path: Optional[str]) -> Optional[Dict[tuple, Dict[str, str]]]:
 	"""Load a verified candidate list of '<label> [<vocab>:<id>]' entries.
