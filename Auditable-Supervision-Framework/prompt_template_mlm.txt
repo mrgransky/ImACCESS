@@ -26,8 +26,9 @@ MODALITY DISCIPLINE:
   - fused_concepts: NEW concepts inferred JOINTLY from BOTH textual and visual modalities. A fused concept must not naively duplicate a label already listed in text_concepts or visual_concepts; it must be a distinct concept that neither modality alone supports. Its supporting evidence MAY overlap with those lists, but the fused concept itself must be new. If the modalities are fundamentally disjoint, or no genuine joint inference exists, fused_concepts = [] without forcing a fusion.
 
 EVIDENCE SELF-CHECK (apply before returning):
-  - For every visual concept, confirm it is directly visible and prominent in the image; if uncertain, discard it.
-  - For every text concept, confirm the caption literally states it; if it is only implied by a name, model designation, nickname, or world knowledge, drop it.
+  - For every visual concept, confirm it is directly visible and prominent in the image.
+  - For every text concept, confirm the caption literally states it.
+  - No uncertainty whatsoever should be permitted for the extracted concepts.
 
 STRINGENTLY EXCLUDE concepts which contain or describe:
   - names of individual people in any form: full names, initials, standalone surnames, mononyms, stage names, or aliases
