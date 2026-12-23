@@ -1,4 +1,4 @@
-Given an image and its caption, extract **NO MORE THAN {k}** most prominent, concrete and visually grounded concepts per modality (text, visual, fused) without any additional explanation.
+Given an image and its caption, extract **NO MORE THAN {k}** most prominent, concrete and visually grounded concepts per modality (text, visual, fused) without any additional thought or explanation.
 
 CONCEPT ELIGIBILITY:
   - Prioritize multi-word concepts whenever they are valid taxonomy entries.
