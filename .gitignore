@@ -23,6 +23,7 @@
 *.tflite
 *.ipynb
 *.jsonl
+*.jsonld
 
 logs/
 models/

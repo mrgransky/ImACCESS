@@ -33,6 +33,9 @@ from nlp_utils import get_enriched_description
 # one sample:
 # $ python stage1_mlm_cot.py -i /scratch/project_2004072/ImACCESS/WW_DATASETs/WWII_1939-09-01_1945-09-02/images/SBC-3_tail_wheel_extended.jpg -c "SBC-3 tail wheel extended. SBC-3 Helldiver tail wheel extended. SBC Helldiver." -mlm "google/gemma-4-31B-it" -v
 
+##
+# $ curl -L --retry 3 --retry-delay 2 --max-time 120 -H "Accept: application/ld+json" -H "User-Agent: ImACCESS research farid.alijani@tuni.fi" "https://id.loc.gov/vocabulary/graphicMaterials.json"
+
 DEFAULT_PROMPT_FILE = os.path.join(
 	os.path.dirname(os.path.abspath(__file__)),
 	"prompt_template_mlm.txt",
@@ -2059,7 +2062,7 @@ def main():
 	parser.add_argument("--num_workers", '-nw', type=int, default=8, help="Number of workers for parallel processing")
 	parser.add_argument("--batch_size", '-bs', type=int, default=2, help="Batch size for processing")
 	parser.add_argument("--max_keywords", '-mkw', type=int, default=3, help="Max number of keywords to extract")
-	parser.add_argument("--max_generated_tks", '-mgt', type=int, default=512, help="Max number of generated tokens")
+	parser.add_argument("--max_generated_tks", '-mgt', type=int, default=256, help="Max number of generated tokens")
 	parser.add_argument("--quantization_bits", '-qb', type=int, default=None, help="Quantization bits")
 	parser.add_argument("--prompt_file", '-pf', type=str, default=DEFAULT_PROMPT_FILE, help="Path to the prompt template .txt file")
 	parser.add_argument("--taxonomy", '-tx', type=str, default=DEFAULT_TAXONOMY, help="Controlled vocabularies the extracted concepts must be grounded in")
